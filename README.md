@@ -10,6 +10,4 @@ All of the connections have solid academic bases. The aim of this project is to 
 
 Named after the medieval charts that mapped routes between harbours, Portolan maps the proofs between frameworks.
 
-<p align="center">
-  <img src="assets/portolan-banner.png" alt="Pixel-art nautical chart titled Portolan, with routes linking three lands: Cryptography, Languages and Categories" width="100%">
-</p>
+![Pixel-art nautical chart titled Portolan, with routes linking three lands: Cryptography, Languages and Categories](assets/portolan-banner.png)
