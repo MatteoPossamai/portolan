@@ -204,7 +204,7 @@ namespace UC
       β := beta
       canonical := sorry
       deterministic := sorry
-      ax2 := fun (p: Prot α n) (a: Machine α n) (z: Machine α n) (t: Abstract.Tape) => sorry
+      ax2 := fun p a z t => run_beta _ _ _ _
       ax3 := sorry
       ax4 := sorry
 
