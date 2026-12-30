@@ -206,8 +206,24 @@ namespace UC
       ∃ (f : z.State → Message α n → (z.State × Option (Message α n))),
         ∀ (s : z.State) (m : Message α n), z.step s m = pure (f s m)
 
+    def canonical {α : Type} [Inhabited α] [BEq α] {n : Nat} (l : List (Message α n)) : Machine α n where
+      State := List (Message α n)
+      state := l
+      step s msg := (
+        let final_b: Bool := !((beta l).getD true)
+        let end_msg: Message α n := {
+          src := .env
+          dst := .env
+          kind := .final final_b
+          payload := default
+        }
+        match s with
+        | a :: b :: rest => if a == msg then pure (rest, some b) else pure ([], some end_msg)
+        | _ => pure ([], some end_msg)
+      )
+
     @[instance_reducible]
-    def createAxiomaticUCSemantic (α : Type) (n : Nat) (coins: Nat) [Inhabited α] :
+    def createAxiomaticUCSemantic (α : Type) (n : Nat) (coins: Nat) [Inhabited α] [BEq α] :
       UC.Abstract.UCAxioms where
       Prot  := Prot α n
       Adv   := Machine α n
@@ -218,7 +234,7 @@ namespace UC
       coins := coins
 
       β := beta
-      canonical := sorry
+      canonical := canonical
       deterministic := deterministic
       ax2 := fun p a z t => run_beta _ _ _ _
       ax3 := sorry
