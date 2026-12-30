@@ -29,7 +29,7 @@ namespace UC
       | final (b : Bool)     -- Z's answer: the bit exists only when final
       deriving Repr, DecidableEq
 
-    /-- One message. `src` is filled in by the sender, and nobody checks it -/
+    /-- One message. What a machine writes in `src` is ignored: `run` puts the real sender -/
     structure Message (α : Type) (n : Nat) where
       src : Endpoint n
       dst : Endpoint n
@@ -102,11 +102,15 @@ namespace UC
           let w' : World α n := setMachine w e { m with state := s' }
           match out with
           | none =>
-            -- Said nothing: control goes back to Z
-            let wake : Message α n := { src := e, dst := .env, kind := .wake, payload := default }
+            -- Said nothing: control goes back to Z. `src` is always Z, never `e`: otherwise Z
+            -- could see which machine was silent, and tell the two worlds apart
+            let wake : Message α n :=
+              { src := .env, dst := .env, kind := .wake, payload := default }
             let (b, rest) ← run k w' wake
             pure (b, zView e msg wake ++ rest)
-          | some next =>
+          | some sent =>
+            -- The real sender, so that no machine can lie about its name
+            let next : Message α n := { sent with src := e }
             match e, next.kind with
               | .env, .final b => pure (b, [msg, next])
               | _, _ =>
@@ -180,9 +184,11 @@ namespace UC
         | cons y ys => simp [zView, beta, List.getLast?_cons_cons]
       | _ => rfl                        -- not Z: nothing added
 
-    /-- What Z effectively says: staying silent counts as a wake message to itself -/
+    /-- What Z effectively says: staying silent counts as a wake message to itself.
+    As in `run`, the sender is always the real one: Z -/
     def said {α : Type} {n : Nat} [Inhabited α] (out : Option (Message α n)) : Message α n :=
-      out.getD { src := .env, dst := .env, kind := .wake, payload := default }
+      { out.getD { src := .env, dst := .env, kind := .wake, payload := default } with
+        src := .env }
 
     /-- What happens after Z took its step: s' is its new state, out what it sent -/
     def afterEnv {α : Type} {n : Nat} [Inhabited α] (k : Nat) (w : World α n) (E : Machine α n)
@@ -219,7 +225,8 @@ namespace UC
       generalize he : resolve w msg.dst = e at hr
       refine ⟨_, (getMachine w e).step (getMachine w e).state msg,
         fun r => setMachine w e { getMachine w e with state := r.1 },
-        fun r => r.2.getD { src := e, dst := .env, kind := .wake, payload := default },
+        fun r => (r.2.map fun sent => { sent with src := e }).getD
+          { src := .env, dst := .env, kind := .wake, payload := default },
         fun E => ?_⟩
       have he' : resolve { w with env := E } msg.dst = e := he
       simp only [run]
@@ -289,6 +296,16 @@ namespace UC
         | a :: b :: rest => if a == msg then pure (rest, some b) else pure ([], some endMsg)
         | _ => pure ([], some endMsg)
       )
+
+    /-- The replaying Z never flips a coin -/
+    theorem canonical_deterministic {α : Type} [Inhabited α] [DecidableEq α] {n : Nat}
+        (l : List (Message α n)) : deterministic (canonical l) := by
+      -- without coins, one run on any coins gives the only possible result
+      refine ⟨fun s m => ((canonical l).step s m).sample (fun _ => false), fun s m => ?_⟩
+      match s with
+      | [] => rfl
+      | [_] => rfl
+      | a :: _ :: _ => simp only [canonical]; split <;> rfl
 
     /-! Axiom 3: the replaying Z is correct -/
 
@@ -395,6 +412,7 @@ namespace UC
             by_cases hi : i = msg
             · -- Z receives what the script says: both give the same answer
               subst hi
+              have hsrc : said (some o) = o := by rw [← ho]; rfl
               have hc : (canonical m).step (i :: o :: rest) i = pure (rest, some o) := by
                 simp [canonical]
               rw [run_env_pure k w { canonical m with state := i :: o :: rest } i
@@ -407,15 +425,15 @@ namespace UC
                 subst hbb
                 rw [afterEnv_final _ _ _ _ _ _ b' (by rw [ho]; exact hb'),
                   afterEnv_final k w { canonical m with state := i :: o :: [] } i
-                    [] (some o) b' hb', ho]
-                simp [said, pure, Prob.Pr]
+                    [] (some o) b' (by rw [hsrc]; exact hb'), ho, hsrc]
+                simp [pure, Prob.Pr]
               · have hb2 : beta rest = some b := by
                   rw [← beta_zView .env i o rest (fun b' _ h => hf ⟨b', h⟩)]; exact hb
                 rw [afterEnv_go _ _ _ _ _ _ (by rw [ho]; exact hf),
                   afterEnv_go k w { canonical m with state := i :: o :: rest } i
-                    rest (some o) hf, ho]
+                    rest (some o) (by rw [hsrc]; exact hf), ho, hsrc]
                 have := ih w o (f s i).1 rest hrest hb2
-                simpa [said, Prob.Pr_map] using this
+                simpa [Prob.Pr_map] using this
             · -- Z receives something else: the replaying Z stops with the opposite bit
               have hc : (canonical m).step (i :: o :: rest) msg = pure ([], some
                   { src := .env, dst := .env, kind := .final (!b), payload := default }) := by
@@ -629,22 +647,22 @@ namespace UC
           simp only [h]
           exact common_bound _ _ _ _ (fun r => ih _ _ _)
 
-    /-- Axiom 4. Like `prOne`, it only looks at the answer 1 -/
+    /-- Axiom 4. The coin-free Z sees the difference on the same answer b as Z -/
     theorem deterministic_complete {α : Type} {n : Nat} [Inhabited α]
         (A : Machine α n) (π : Prot α n) (S : Machine α n) (F : Prot α n)
-        (h : ∃ Z : Machine α n, Prob.Pr (exec π A Z) (fun b => b = some true) ≠
-          Prob.Pr (exec F S Z) (fun b => b = some true)) :
+        (h : ∃ (Z : Machine α n) (b : Bool), Prob.Pr (exec π A Z) (fun r => r = some b) ≠
+          Prob.Pr (exec F S Z) (fun r => r = some b)) :
         ∃ Zₙ : Machine α n, deterministic Zₙ ∧
-          Prob.Pr (exec π A Zₙ) (fun b => b = some true) ≠
-            Prob.Pr (exec F S Zₙ) (fun b => b = some true) := by
-      obtain ⟨Z, hZ⟩ := h
+          ∃ b : Bool, Prob.Pr (exec π A Zₙ) (fun r => r = some b) ≠
+            Prob.Pr (exec F S Zₙ) (fun r => r = some b) := by
+      obtain ⟨Z, b, hZ⟩ := h
       apply Classical.byContradiction
       intro hno                    -- suppose no coin-free Z sees a difference
       apply hZ                     -- then Z does not see one either
-      let G : Option Bool → Bool := fun b => b = some true
+      let G : Option Bool → Bool := fun r => r = some b
       have hfrozen : ∀ l : List Bool, Prob.Pr (exec π A (frozen Z l)) G =
           Prob.Pr (exec F S (frozen Z l)) G := fun l =>
-        Classical.byContradiction fun hne => hno ⟨frozen Z l, ⟨_, fun _ _ => rfl⟩, hne⟩
+        Classical.byContradiction fun hne => hno ⟨frozen Z l, ⟨_, fun _ _ => rfl⟩, b, hne⟩
       simp only [exec, Prob.Pr_map] at hfrozen ⊢
       obtain ⟨N0, h0⟩ := half_frozen Z G maxIter (world π A Z) startMessage Z.state
       obtain ⟨N1, h1⟩ := half_frozen Z G maxIter (world F S Z) startMessage Z.state
@@ -679,6 +697,7 @@ namespace UC
       β := beta
       canonical := canonical
       deterministic := deterministic
+      canonical_deterministic := canonical_deterministic
       ax2 := exec_beta
       ax3 := canonical_correct
       ax4 := deterministic_complete

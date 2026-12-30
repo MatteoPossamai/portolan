@@ -8,7 +8,7 @@ description: Rules for writing or reviewing Lean code in this repository. Use be
 Lean checks that the **proof** is right. It does not check that the **statement** is what the paper says.
 Most mistakes here are in definitions, so review those first.
 
-# Modelling a paper
+## Modelling a paper
 
 1. **Cite it.** Above each modelled item: paper, section, number. Example: `UC is RC, §3.2.1, Axiom 3`.
 2. **Compare symbol by symbol.** Every quantifier, side condition and `=`. If the paper has a formal
@@ -24,7 +24,7 @@ Most mistakes here are in definitions, so review those first.
 7. **Abstract and Impl must agree.** If a proof needs a fact that only `Impl.lean` knows, add it to the
    abstract layer or say it is missing.
 
-# Lean style
+## Lean style
 
 | Topic | Rule |
 | --- | --- |
@@ -40,7 +40,7 @@ Most mistakes here are in definitions, so review those first.
 | Repeated fields | build on the existing instance, do not copy them |
 | Comments | plain words, say **why**. Remove them when they stop being true |
 
-# Before saying "done"
+## Before saying "done"
 
 - [ ] `lake build` passes. It must build the `Portolan` library (the proofs), not only the executable
 - [ ] every library and example file is imported in `Portolan.lean`, or `lake build` does not check it

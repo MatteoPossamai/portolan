@@ -32,15 +32,16 @@ namespace UC
 
     open UCSemantics
 
-    /-- Pr[Exec(p, a, z) = 1]: how likely Z is to answer 1
+    /-- Pr[Exec(p, a, z) = b]: how likely Z is to answer b
     Used when comparing ideal and real world: the two probabilities must be the same -/
-    def prOne [UCSemantics] (p : Prot) (a : Adv) (z : Env) : Rat :=
-      Pr (exec p a z) (fun b => b = some true)
+    def prAnswer [UCSemantics] (p : Prot) (a : Adv) (z : Env) (b : Bool) : Rat :=
+      Pr (exec p a z) (fun r => r = some b)
 
     /-- π is as secure as F (UC is RC, Definition 2, perfect emulation).
-    Difference from the paper: it compares only the answer 1, the paper compares 0 and 1 -/
+    Both answers are compared. Here a run can also end without an answer (`none`), so the same
+    probability for 1 does not give the same probability for 0 -/
     def UCRealizes [UCSemantics] (π F : Prot) : Prop :=
-      ∀ A, ∃ S, ∀ Z, prOne π A Z = prOne F S Z
+      ∀ A, ∃ S, ∀ Z b, prAnswer π A Z b = prAnswer F S Z b
 
     /-- The axioms of UC is RC, §3.2.1. Axiom 1 is not stated yet -/
     class UCAxioms extends UCSemantics where
@@ -54,7 +55,13 @@ namespace UC
         canonical : List Msg → Env                 -- Canonical environment
         deterministic : Env → Prop                 -- "this Z uses no coins"
 
+        /-- The canonical environment uses no coins, so axiom 3 can be used on it too.
+        The paper does not list it as an axiom -/
+        canonical_deterministic : ∀ m, deterministic (canonical m)
+
         /-- Axiom 3: the canonical environment is correct.
+        It answers β m, not always 1 as the text of §3.2.1 says: the answer is the last message
+        of m, so a Z that answers 1 can never produce an m that ends with 0.
         Extra condition, not in the paper: the run finishes (β m ≠ none) -/
         ax3 : ∀ z m, deterministic z → (∃ p a, 0 < Pr (execT p a z) (fun l => l = m)) →
           β m ≠ none → ∀ p a,
@@ -63,8 +70,8 @@ namespace UC
               Pr (exec p a (canonical m)) (fun b => b = β m)
 
         /-- Axiom 4: deterministic environments are complete -/
-        ax4 : ∀ A π S F, (∃ Z, prOne π A Z ≠ prOne F S Z) →
-          ∃ Zₙ, deterministic Zₙ ∧ prOne π A Zₙ ≠ prOne F S Zₙ
+        ax4 : ∀ A π S F, (∃ Z b, prAnswer π A Z b ≠ prAnswer F S Z b) →
+          ∃ Zₙ, deterministic Zₙ ∧ ∃ b, prAnswer π A Zₙ b ≠ prAnswer F S Zₙ b
 
   end Abstract
 

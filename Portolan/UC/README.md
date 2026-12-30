@@ -17,7 +17,7 @@ UC says when a protocol is secure: **nobody can tell the real protocol from an i
 | Z | the environment: gives inputs, sees outputs, tries to tell the worlds apart |
 
 `UCRealizes π F`: for every A there is an S such that every Z answers 1 with the same probability
-in both worlds.
+in both worlds, and the same for 0.
 
 ## Structure
 
@@ -47,6 +47,9 @@ in `Impl.lean`. Axiom 1 is not stated yet.
 | 2 | the last message Z sends contains its answer | `exec_beta` |
 | 3 | for a run of a Z without coins, a Z that only replays its messages is just as good | `canonical_correct` |
 | 4 | if some Z tells two worlds apart, a Z without coins does too | `deterministic_complete` |
+
+The code also asks for one fact that the paper does not list: the Z that replays messages uses no
+coins (`canonical_deterministic`). So axiom 3 can be used on that Z too.
 
 Axiom 3 has one condition that the paper does not write: the run must finish, so Z gave its answer
 (`β m ≠ none`). Without it the axiom is false here: a run can also end with `none` because it was cut
@@ -106,7 +109,7 @@ Every protocol realizes itself: the simulator S is the attacker A.
 instance : UC.Abstract.UCSemantics := createUCSemantics Bool 1
 
 example (p : Prot Bool 1) : UC.Abstract.UCRealizes p p :=
-  fun A => ⟨A, fun _ => rfl⟩
+  fun A => ⟨A, fun _ _ => rfl⟩
 ```
 
 ### A full proof
