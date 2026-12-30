@@ -76,18 +76,18 @@ box to the other.
 ## How to use them
 
 ```lean
--- real: your two parties, with a shared key and an open network
-def π_AEAD (S : AEAD) : Prot (Pkt S) 2 where
+-- real: your two parties, with a shared key and an authenticated channel
+def π_OTP : Prot P 2 where
   parties := fun i => match i with
-    | 0 => sender S
-    | 1 => receiver S
-  func := withKey (F_KEY S.keyGen) F_RAW
+    | 0 => sender
+    | 1 => receiver
+  func := withKey (F_KEY coin) F_AUTH
 
 -- ideal: one line
-ideal (F_SC S.len)
+ideal (F_SC len)
 ```
 
-The full example, with the proof that the two are the same up to ε:
+The full example, with the proof that the two are exactly the same:
 [Example2](../Example/Example2.lean).
 
 ## Build

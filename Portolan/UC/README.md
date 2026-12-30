@@ -139,8 +139,8 @@ example (p : Prot Bool 1) : UC.Abstract.UCRealizes p p :=
 
 ### A full proof
 
-[Example2](../Example/Example2.lean): encryption over an open network is as good as a secure
-channel. It uses the ready-made machines in [Protocols/Gadgets.lean](../Protocols/Gadgets.lean).
+[Example2](../Example/Example2.lean): a one-time pad over an authenticated channel is as good as a
+secure channel. It uses the ready-made machines in [Protocols/Gadgets.lean](../Protocols/Gadgets.lean).
 
 ## Limits today
 
