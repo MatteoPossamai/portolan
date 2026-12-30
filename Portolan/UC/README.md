@@ -105,6 +105,11 @@ example (p : Prot Bool 1) : UC.Abstract.UCRealizes p p :=
   fun A => ⟨A, fun _ => rfl⟩
 ```
 
+### A full proof
+
+[Example2](../Example/Example2.lean): encryption over an open network is as good as a secure
+channel. It uses the ready-made machines in [Protocols/Gadgets.lean](../Protocols/Gadgets.lean).
+
 ## Limits today
 
 - No party can be corrupted yet (`corrupted_set` is always `false`).

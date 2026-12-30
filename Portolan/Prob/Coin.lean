@@ -47,6 +47,9 @@ namespace Prob
     | .done b, E => if E b then 1 else 0
     | .flip next, E => (Pr (next false) E + Pr (next true) E) / 2
 
+  -- a and b differ by at most ε
+  def Close (ε a b : Rat) : Prop := a - b ≤ ε ∧ b - a ≤ ε
+
   -- Every possible result of x satisfies P
   def Always {β : Type} : Rand β → (β → Prop) → Prop
     | .done b, P => P b
@@ -125,5 +128,25 @@ namespace Prob
     induction x with
     | done b => exact h
     | flip next ih => exact fun c => ih c (h c)
+
+  -- Coins that nobody looks at change nothing
+  theorem Pr_const {β γ : Type} (x : Rand β) (y : Rand γ) (E : γ → Bool) :
+      Pr (x >>= fun _ => y) E = Pr y E := by
+    induction x with
+    | done b => rfl
+    | flip next ih =>
+      show (Pr (next false >>= _) E + Pr (next true >>= _) E) / 2 = _
+      rw [ih, ih]; grind
+
+  -- The order of the brackets does not matter
+  theorem Pr_assoc {β γ δ : Type} (x : Rand β) (f : β → Rand γ) (g : γ → Rand δ)
+      (E : δ → Bool) : Pr ((x >>= f) >>= g) E = Pr (x >>= fun b => f b >>= g) E := by
+    rw [bind_assoc]
+
+  -- A probability is between 0 and 1
+  theorem Pr_range {β : Type} (x : Rand β) (E : β → Bool) : 0 ≤ Pr x E ∧ Pr x E ≤ 1 := by
+    induction x with
+    | done b => simp only [Pr]; split <;> decide
+    | flip next ih => have := ih false; have := ih true; simp only [Pr]; grind
 
 end Prob
