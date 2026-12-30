@@ -68,6 +68,18 @@ may never end, so `Impl.lean` gets there in two steps:
 
 With one fixed k, Z could waste messages until few are left, and tell two good worlds apart.
 
+## Who may write to whom
+
+| Who writes | To | Allowed? |
+| --- | --- | --- |
+| party | a party | no, only through F |
+| Z | F | no, only through a party |
+| F | Z | no, only through a party |
+| anyone else | anyone else | yes |
+
+A message that is not allowed counts as silence. The paper has one channel per pair of machines
+(§6.2.1), but gives no such list: this rule is our choice (`allowed` in `Impl.lean`).
+
 ## Examples
 
 Both examples start with:
@@ -135,8 +147,6 @@ channel. It uses the ready-made machines in [Protocols/Gadgets.lean](../Protocol
 - No party can be corrupted yet (`corruptedSet` is always `false`).
 - The paper assumes that Z always answers. Here a run can also go on forever, or Z can stay silent:
   then there is no answer, and it counts neither as 0 nor as 1.
-- Any machine can write to any other: Z to the service F, or party 0 to party 1. The attacker does
-  not see those messages.
 
 ## Build
 

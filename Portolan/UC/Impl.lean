@@ -2,9 +2,6 @@ import Portolan.UC.Abstract
 import Portolan.Prob.Coin
 import Mathlib.Algebra.BigOperators.Field
 import Mathlib.Data.Rat.BigOperators
-import Mathlib.Topology.Order.MonotoneConvergence
-import Mathlib.Topology.Algebra.InfiniteSum.Order
-import Mathlib.Topology.Algebra.InfiniteSum.Real
 
 /-! How UC runs: machines that send messages, and the proofs of axioms 2-4.
 
@@ -87,12 +84,31 @@ namespace UC
         | .env => { w with env := m }
         | .func => { w with func := m }
 
+    /-- Who may write to whom. Without this rule, two parties could talk without the attacker
+    seeing it, and Z could skip the parties. The paper has one channel per pair of machines
+    (UC is RC, §6.2.1), but gives no such list: the rule is our choice -/
+    def allowed {n : Nat} : Endpoint n → Endpoint n → Bool
+      | .party _, .party _ => false       -- parties must go through F
+      | .env, .func => false              -- Z talks to F only through the parties
+      | .func, .env => false
+      | _, _ => true
+
     /-- What Z sees of a round: both messages if Z ran, nothing otherwise -/
     def zView {α : Type} {n : Nat} (e : Endpoint n)
         (inp out : Message α n) : List (Message α n) :=
       match e with
         | .env => List.cons inp [out]
         | _  => []
+
+    /-- What really leaves machine e, when it says `out`:
+    - silence, or a message that is not allowed: control goes back to Z. `src` is always Z, never
+      `e`: otherwise Z could see which machine was silent, and tell the two worlds apart
+    - anything else: the message, with its real sender, so no machine can lie about its name -/
+    def outgoing {α : Type} {n : Nat} [Inhabited α] (e : Endpoint n)
+        (out : Option (Message α n)) : Message α n :=
+      match out.filter (fun sent => allowed e sent.dst) with
+      | none => { src := .env, dst := .env, kind := .wake, payload := default }
+      | some sent => { sent with src := e }
 
     /-- Runs the world from one message, for at most the given number of messages.
     Gives the answer of Z (none: not reached) and the messages that Z saw -/
@@ -105,22 +121,12 @@ namespace UC
           let m : Machine α n := getMachine w e
           let (s', out) ← m.step m.state msg            -- run the machine
           let w' : World α n := setMachine w e { m with state := s' }
-          match out with
-          | none =>
-            -- Said nothing: control goes back to Z. `src` is always Z, never `e`: otherwise Z
-            -- could see which machine was silent, and tell the two worlds apart
-            let wake : Message α n :=
-              { src := .env, dst := .env, kind := .wake, payload := default }
-            let (b, rest) ← run k w' wake
-            pure (b, zView e msg wake ++ rest)
-          | some sent =>
-            -- The real sender, so that no machine can lie about its name
-            let next : Message α n := { sent with src := e }
-            match e, next.kind with
-              | .env, .final b => pure (b, [msg, next])
-              | _, _ =>
-                  let (b, rest) ← run k w' next
-                  pure (b, zView e msg next ++ rest)
+          let next : Message α n := outgoing e out
+          match e, next.kind with
+          | .env, .final b => pure (b, [msg, next])
+          | _, _ =>
+              let (b, rest) ← run k w' next
+              pure (b, zView e msg next ++ rest)
 
     /-- The first message of every run -/
     def startMessage {α : Type} {n : Nat} [Inhabited α] : Message α n := {
@@ -204,20 +210,14 @@ namespace UC
         | cons y ys => simp [zView, beta, List.getLast?_cons_cons]
       | _ => rfl                        -- not Z: nothing added
 
-    /-- What Z effectively says: staying silent counts as a wake message to itself.
-    As in `run`, the sender is always the real one: Z -/
-    def said {α : Type} {n : Nat} [Inhabited α] (out : Option (Message α n)) : Message α n :=
-      { out.getD { src := .env, dst := .env, kind := .wake, payload := default } with
-        src := .env }
-
     /-- What happens after Z took its step: s' is its new state, out what it sent -/
     def afterEnv {α : Type} {n : Nat} [Inhabited α] (k : Nat) (w : World α n) (E : Machine α n)
         (msg : Message α n) (s' : E.State) (out : Option (Message α n)) :
         Prob.Rand (Option Bool × List (Message α n)) :=
-      match (said out).kind with
-      | .final b => pure (some b, [msg, said out])
-      | _ => (fun r => (r.1, msg :: said out :: r.2)) <$>
-          run k { w with env := { E with state := s' } } (said out)
+      match (outgoing .env out).kind with
+      | .final b => pure (some b, [msg, outgoing .env out])
+      | _ => (fun r => (r.1, msg :: outgoing .env out :: r.2)) <$>
+          run k { w with env := { E with state := s' } } (outgoing .env out)
 
     /-- A round where Z runs: Z takes its step, then `afterEnv` -/
     theorem run_env {α : Type} {n : Nat} [Inhabited α] (k : Nat) (w : World α n)
@@ -229,11 +229,18 @@ namespace UC
       rw [hr']
       refine congrArg (E.step E.state msg >>= ·) (funext fun r => ?_)
       obtain ⟨s', out⟩ := r
-      cases out with
-      | none => rfl
-      | some next =>
-        simp only [afterEnv, said, Option.getD]
-        cases next.kind <;> rfl
+      simp only [afterEnv]
+      cases (outgoing .env out).kind <;> rfl
+
+    /-- What left Z is always allowed, so sending it again changes nothing -/
+    theorem outgoing_outgoing {α : Type} {n : Nat} [Inhabited α] (out : Option (Message α n)) :
+        outgoing .env (some (outgoing .env out)) = outgoing .env out := by
+      cases h : out.filter (fun sent => allowed .env sent.dst) with
+      | none => simp only [outgoing, h]; rfl
+      | some x =>
+        have hx : allowed .env x.dst = true := (Option.filter_eq_some_iff.mp h).2
+        simp only [outgoing, h]
+        simp [Option.filter, hx]
 
     /-- A round where Z does not run: same thing happens for every environment E,
     and for every number of messages left k.
@@ -246,8 +253,7 @@ namespace UC
       generalize he : resolve w msg.dst = e at hr
       refine ⟨_, (getMachine w e).step (getMachine w e).state msg,
         fun r => setMachine w e { getMachine w e with state := r.1 },
-        fun r => (r.2.map fun sent => { sent with src := e }).getD
-          { src := .env, dst := .env, kind := .wake, payload := default },
+        fun r => outgoing e r.2,
         fun k E => ?_⟩
       have he' : resolve { w with env := E } msg.dst = e := he
       simp only [run]
@@ -256,10 +262,7 @@ namespace UC
       | env => exact absurd rfl hr
       | _ =>
         refine congrArg (_ >>= ·) (funext fun r => ?_)
-        obtain ⟨s', out⟩ := r
-        cases out with
-        | none => exact bind_pure _
-        | some next => exact bind_pure _
+        exact bind_pure _
 
     /-- `run` gives a bit and a trace: the bit is always the one at the end of the trace -/
     theorem run_beta {α : Type} {n : Nat} [Inhabited α] :
@@ -279,7 +282,7 @@ namespace UC
             simp [Prob.Always, pure, beta, hb]
           · rename_i hf                      -- Z goes on
             refine Prob.Always_map _ _ _ (Prob.Always_mono _ _ _ (fun q hq => ?_) (ih _ _))
-            exact (beta_zView .env msg (said r.2) q.2 (fun b _ => hf b)).trans hq
+            exact (beta_zView .env msg (outgoing .env r.2) q.2 (fun b _ => hf b)).trans hq
         · obtain ⟨β, x, w', next, h⟩ := run_other w msg hr
           rw [show run (k + 1) w msg = _ from h k w.env]
           exact Prob.Always_bind _ _ _ fun r => ih _ _
@@ -485,7 +488,7 @@ namespace UC
       | _, [] => True
       | _, [_] => False
       | s, i :: o :: rest =>
-        said (f s i).2 = o ∧ ((∃ b : Bool, o.kind = .final b) → rest = []) ∧
+        outgoing .env (f s i).2 = o ∧ ((∃ b : Bool, o.kind = .final b) → rest = []) ∧
           follows f (f s i).1 rest
 
     /-- A round where Z runs, without coins -/
@@ -498,16 +501,16 @@ namespace UC
     /-- `afterEnv` when Z gave its final bit -/
     theorem afterEnv_final {α : Type} {n : Nat} [Inhabited α] (k : Nat) (w : World α n)
         (E : Machine α n) (msg : Message α n) (s' : E.State) (out : Option (Message α n))
-        (b : Bool) (hf : (said out).kind = .final b) :
-        afterEnv k w E msg s' out = pure (some b, [msg, said out]) := by
+        (b : Bool) (hf : (outgoing .env out).kind = .final b) :
+        afterEnv k w E msg s' out = pure (some b, [msg, outgoing .env out]) := by
       simp [afterEnv, hf]
 
     /-- `afterEnv` when Z goes on -/
     theorem afterEnv_go {α : Type} {n : Nat} [Inhabited α] (k : Nat) (w : World α n)
         (E : Machine α n) (msg : Message α n) (s' : E.State) (out : Option (Message α n))
-        (hf : ¬ ∃ b : Bool, (said out).kind = .final b) :
-        afterEnv k w E msg s' out = (fun r => (r.1, msg :: said out :: r.2)) <$>
-          run k { w with env := { E with state := s' } } (said out) := by
+        (hf : ¬ ∃ b : Bool, (outgoing .env out).kind = .final b) :
+        afterEnv k w E msg s' out = (fun r => (r.1, msg :: outgoing .env out :: r.2)) <$>
+          run k { w with env := { E with state := s' } } (outgoing .env out) := by
       unfold afterEnv
       split
       · rename_i b h; exact absurd ⟨b, h⟩ hf
@@ -517,12 +520,12 @@ namespace UC
     theorem afterEnv_head {α : Type} {n : Nat} [Inhabited α] (k : Nat) (w : World α n)
         (E : Machine α n) (msg : Message α n) (s' : E.State) (out : Option (Message α n)) :
         Prob.Always (afterEnv k w E msg s' out) (fun r => r.2.head? = some msg) := by
-      by_cases hf : ∃ b : Bool, (said out).kind = .final b
+      by_cases hf : ∃ b : Bool, (outgoing .env out).kind = .final b
       · obtain ⟨b, hb⟩ := hf
         rw [afterEnv_final k w E msg s' out b hb]; rfl
       · rw [afterEnv_go k w E msg s' out hf]
         apply Prob.Always_map
-        generalize run k { w with env := { E with state := s' } } (said out) = x
+        generalize run k { w with env := { E with state := s' } } (outgoing .env out) = x
         induction x with
         | done r => rfl
         | flip next ih => exact ih
@@ -541,7 +544,7 @@ namespace UC
         intro w msg s
         by_cases hr : resolve w msg.dst = .env
         · rw [run_env_pure k w { z with state := s } msg (f s msg).1 (f s msg).2 hr (hz s msg)]
-          by_cases hf : ∃ b : Bool, (said (f s msg).2).kind = .final b
+          by_cases hf : ∃ b : Bool, (outgoing .env (f s msg).2).kind = .final b
           · obtain ⟨b, hb⟩ := hf
             rw [afterEnv_final _ _ _ _ _ _ b hb]
             exact ⟨rfl, fun _ => rfl, True.intro⟩
@@ -582,7 +585,7 @@ namespace UC
             by_cases hi : i = msg
             · -- Z receives what the script says: both give the same answer
               subst hi
-              have hsrc : said (some o) = o := by rw [← ho]; rfl
+              have hsrc : outgoing .env (some o) = o := by rw [← ho]; exact outgoing_outgoing _
               have hc : (canonical m).step (i :: o :: rest) i = pure (rest, some o) := by
                 simp [canonical]
               rw [run_env_pure k w { canonical m with state := i :: o :: rest } i
@@ -707,8 +710,10 @@ namespace UC
     theorem afterEnv_congr {α : Type} {n : Nat} [Inhabited α] (k : Nat) (w : World α n)
         (E E' : Machine α n) (msg : Message α n) (s : E.State) (s' : E'.State)
         (out : Option (Message α n)) (G : Option Bool → Bool)
-        (h : Prob.Pr (run k { w with env := { E with state := s } } (said out)) (fun r => G r.1) =
-          Prob.Pr (run k { w with env := { E' with state := s' } } (said out)) (fun r => G r.1)) :
+        (h : Prob.Pr (run k { w with env := { E with state := s } } (outgoing .env out))
+            (fun r => G r.1) =
+          Prob.Pr (run k { w with env := { E' with state := s' } } (outgoing .env out))
+            (fun r => G r.1)) :
         Prob.Pr (afterEnv k w E msg s out) (fun r => G r.1) =
           Prob.Pr (afterEnv k w E' msg s' out) (fun r => G r.1) := by
       unfold afterEnv
@@ -768,7 +773,7 @@ namespace UC
             simp only
             split
             · grind
-            · simp only [Prob.Pr_map]; exact ih w (said r.2) r.1 l
+            · simp only [Prob.Pr_map]; exact ih w (outgoing .env r.2) r.1 l
           | flip next ihx =>
             cases l with
             | nil => rfl          -- the new coin is exactly the one flipped here
@@ -817,9 +822,9 @@ namespace UC
     theorem afterEnv_le {α : Type} {n : Nat} [Inhabited α] (k : Nat) (w : World α n)
         (E E' : Machine α n) (msg : Message α n) (s : E.State) (s' : E'.State)
         (out : Option (Message α n)) (b : Bool)
-        (h : Prob.Pr (run k { w with env := { E with state := s } } (said out))
+        (h : Prob.Pr (run k { w with env := { E with state := s } } (outgoing .env out))
             (fun r => r.1 = some b) ≤
-          Prob.Pr (run k { w with env := { E' with state := s' } } (said out))
+          Prob.Pr (run k { w with env := { E' with state := s' } } (outgoing .env out))
             (fun r => r.1 = some b)) :
         Prob.Pr (afterEnv k w E msg s out) (fun r => r.1 = some b) ≤
           Prob.Pr (afterEnv k w E' msg s' out) (fun r => r.1 = some b) := by
@@ -839,8 +844,8 @@ namespace UC
         intro w msg
         by_cases hr : resolve w msg.dst = .env
         · rw [run_stopped z none k w msg hr]
-          show Prob.Pr ((fun r => (r.1, msg :: said none :: r.2)) <$>
-            run k { w with env := stopped z none } (said none)) _ = 0
+          show Prob.Pr ((fun r => (r.1, msg :: outgoing .env none :: r.2)) <$>
+            run k { w with env := stopped z none } (outgoing .env none)) _ = 0
           rw [Prob.Pr_map]
           exact ih _ _
         · obtain ⟨β, x, w', next, h⟩ := run_other w msg hr
@@ -869,8 +874,8 @@ namespace UC
             cases l with
             | nil =>
               refine le_trans (le_of_eq ?_) (Prob.Pr_range _ _).1
-              show Prob.Pr ((fun r => (r.1, msg :: said none :: r.2)) <$>
-                run k { w with env := stopped z none } (said none)) _ = 0
+              show Prob.Pr ((fun r => (r.1, msg :: outgoing .env none :: r.2)) <$>
+                run k { w with env := stopped z none } (outgoing .env none)) _ = 0
               rw [Prob.Pr_map]
               exact stopped_none z b k _ _
             | cons c l => exact ihx c l
@@ -896,7 +901,7 @@ namespace UC
           generalize z.step s msg = x
           induction x with
           | done r =>
-            obtain ⟨N, hN⟩ := ih w (said r.2) r.1
+            obtain ⟨N, hN⟩ := ih w (outgoing .env r.2) r.1
             exact ⟨N, fun l hl => afterEnv_congr k w (halfFrozen z []) (stopped z none) msg
               (r.1, l) (some (r.1, l)) r.2 (fun o => o = some b) (hN l hl)⟩
           | flip next ihx =>
