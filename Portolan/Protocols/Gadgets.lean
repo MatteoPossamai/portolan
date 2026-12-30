@@ -10,7 +10,7 @@ namespace Protocols
 
   open UC.Impl
 
-  -- What travels in a message. M: plain messages, C: ciphertexts, K: keys
+  /-- What travels in a message. M: plain messages, C: ciphertexts, K: keys -/
   inductive Packet (M C K : Type) where
     | empty
     | plain (m : M)             -- a readable message
@@ -18,19 +18,19 @@ namespace Protocols
     | size (n : Nat)            -- only the length of a message
     | getKey                    -- "give me the shared key"
     | key (k : K)
-    | deliver (ok : Bool)       -- attacker's order: hand over the message (true) or an error (false)
+    | deliver (ok : Bool)       -- attacker's order: true = the message, false = an error
     | reject                    -- "something went wrong"
     deriving Repr, DecidableEq
 
   instance {M C K : Type} : Inhabited (Packet M C K) := ⟨.empty⟩
 
-  -- A normal message
+  /-- A normal message -/
   def send {α : Type} {n : Nat} (src dst : Endpoint n) (p : α) : Option (Message α n) :=
     some { src := src, dst := dst, kind := .normal, payload := p }
 
   /-! ## Ideal world -/
 
-  -- Dummy party: passes valid inputs from Z to F, and everything from F to Z. Never thinks
+  /-- Dummy party: passes valid inputs from Z to F, and everything from F to Z. Never thinks -/
   def dummy {α : Type} {n : Nat} (i : Fin n) (valid : α → Bool) : Machine α n where
     State := Unit
     state := ()
@@ -40,7 +40,7 @@ namespace Protocols
       | .func => send (.party i) .env msg.payload
       | _ => none)
 
-  -- Ideal world for one message: dummy parties around F. Only the sender has an input
+  /-- Ideal world for one message: dummy parties around F. Only the sender has an input -/
   def ideal {M C K : Type} (F : Machine (Packet M C K) 2) : Prot (Packet M C K) 2 where
     parties := fun i => dummy i (fun p =>
       match i, p with
@@ -48,11 +48,12 @@ namespace Protocols
       | _, _ => false)
     func := F
 
+  /-- What the ideal channel remembers -/
   structure ChannelState (M : Type) where
     msg : Option M              -- what party 0 sent
     closed : Bool               -- party 1 already got its answer
 
-  /- Ideal channel for one message:
+  /-- Ideal channel for one message:
 
        party 0 --plain m--> F --leak m--> attacker
        party 1 <--plain m-- F <--deliver-- attacker
@@ -75,16 +76,16 @@ namespace Protocols
         | _, _, _ => ({ s with closed := true }, send .func (.party 1) .reject)
       | _, _ => (s, none))
 
-  -- Authenticated channel: the attacker reads the message, but cannot change it
+  /-- Authenticated channel: the attacker reads the message, but cannot change it -/
   def F_AUTH {M C K : Type} : Machine (Packet M C K) 2 := channel (fun m => .plain m)
 
-  -- Secure channel: the attacker learns only the length
+  /-- Secure channel: the attacker learns only the length -/
   def F_SC {M C K : Type} (len : M → Nat) : Machine (Packet M C K) 2 :=
     channel (fun m => .size (len m))
 
   /-! ## Real world -/
 
-  -- Raw network: the attacker reads everything, and party 1 receives whatever the attacker likes
+  /-- Raw network: the attacker reads everything, and chooses what party 1 receives -/
   def F_RAW {M C K : Type} : Machine (Packet M C K) 2 where
     State := Unit
     state := ()
@@ -94,12 +95,12 @@ namespace Protocols
       | .adv, .cipher c => send .func (.party 1) (.cipher c)
       | _, _ => none)
 
-  -- The key we already have, or a new one
+  /-- The key we already have, or a new one -/
   def fetch {K : Type} (keyGen : Prob.Rand K) : Option K → Prob.Rand K
     | some k => pure k
     | none => keyGen
 
-  -- Shared key: made at the first request, then always the same. The attacker gets no answer
+  /-- Shared key: made at the first request, then always the same. The attacker gets no answer -/
   def F_KEY {M C K : Type} (keyGen : Prob.Rand K) : Machine (Packet M C K) 2 where
     State := Option K
     state := none
@@ -110,7 +111,7 @@ namespace Protocols
         pure (some k, send .func (.party i) (.key k))
       | _, _ => pure (s, none)
 
-  -- Two services in one: key requests go to F, the rest to G
+  /-- Two services in one: key requests go to F, the rest to G -/
   def withKey {M C K : Type} (F G : Machine (Packet M C K) 2) : Machine (Packet M C K) 2 where
     State := F.State × G.State
     state := (F.state, G.state)

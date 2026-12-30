@@ -10,6 +10,7 @@ namespace Protocols
 
   open Prob
 
+  /-- A cipher: how to make a key, encrypt and decrypt -/
   structure AEAD where
     Key : Type
     Msg : Type
@@ -34,14 +35,14 @@ namespace Protocols
     Each button works once.
   -/
 
-  -- An attacker for the game, drawn as a tree of its moves
+  /-- An attacker for the game, drawn as a tree of its moves -/
   inductive Attack (S : AEAD) where
     | guess (b : Bool)
     | flip (next : Bool → Attack S)
     | enc (m : S.Msg) (next : Option S.Cipher → Attack S)      -- none: button already used
     | dec (c : S.Cipher) (next : Option S.Msg → Attack S)      -- none: invalid, or already used
 
-  -- What the box remembers
+  /-- What the box remembers -/
   structure Box (S : AEAD) where
     made : Option (S.Msg × S.Cipher)              -- the encrypted message, and its ciphertext
     closed : Bool                                 -- `dec` already used
@@ -60,7 +61,7 @@ namespace Protocols
     | .dec c next =>
       realGame k { box with closed := true } (next (if box.closed then none else S.dec k c))
 
-  -- The honest answer of `dec`: only the ciphertext made by the box is valid
+  /-- The honest answer of `dec`: only the ciphertext made by the box is valid -/
   def Box.open {S : AEAD} (box : Box S) (c : S.Cipher) : Option S.Msg :=
     match box.closed, box.made with
     | false, some (m, c') => if c = c' then some m else none
@@ -78,7 +79,7 @@ namespace Protocols
         idealGame { box with made := some (m, c) } (next (some c))
     | .dec c next => idealGame { box with closed := true } (next (box.open c))
 
-  -- No attacker tells the boxes apart with probability more than ε
+  /-- No attacker tells the boxes apart with probability more than ε -/
   def AEAD.Secure (S : AEAD) (ε : Rat) : Prop :=
     ∀ D : Attack S,
       Close ε (Pr (S.keyGen >>= fun k => realGame k (Box.new S) D) id)

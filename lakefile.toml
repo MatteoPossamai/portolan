@@ -1,6 +1,6 @@
 name = "portolan"
 version = "0.1.0"
-defaultTargets = ["portolan"]
+defaultTargets = ["Portolan", "portolan"]
 
 [[lean_lib]]
 name = "Portolan"

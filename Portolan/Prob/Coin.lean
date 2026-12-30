@@ -2,7 +2,7 @@ set_option autoImplicit false
 
 namespace Prob
 
-  /- A computation that can flip coins, drawn as a tree:
+  /-- A computation that can flip coins, drawn as a tree:
 
         coin              flip
                          /    \
@@ -17,47 +17,47 @@ namespace Prob
 
   namespace Rand
 
-    -- Run x, then give its result to f
+    /-- Run x, then give its result to f -/
     def bind {β γ : Type} : Rand β → (β → Rand γ) → Rand γ
       | done b, f => f b
       | flip next, f => flip (fun c => (next c).bind f)
 
-    -- Allows the `do` notation
+    /-- Allows the `do` notation -/
     instance : Monad Rand where
       pure := done
       bind := bind
 
-    -- Run x once, reading the coins from an endless stream: coin i is `stream i`
+    /-- Run x once, reading the coins from an endless stream: coin i is `stream i` -/
     def sample {β : Type} : Rand β → (Nat → Bool) → β
       | done b, _ => b
       | flip next, stream => (next (stream 0)).sample (fun i => stream (i + 1))
 
   end Rand
 
-  /- Flips a coin, and works as a source of randomness
+  /-- Flips a coin, and works as a source of randomness
     Usage:
       let b1 ← coin
       let b2 ← coin
   -/
   def coin : Rand Bool := .flip .done
 
-  -- Pr x E: exact probability that the result of x satisfies E
-  -- At a flip, it is the average of the two branches
+  /-- Pr x E: exact probability that the result of x satisfies E
+  At a flip, it is the average of the two branches -/
   def Pr {β : Type} : Rand β → (β → Bool) → Rat
     | .done b, E => if E b then 1 else 0
     | .flip next, E => (Pr (next false) E + Pr (next true) E) / 2
 
-  -- a and b differ by at most ε
+  /-- a and b differ by at most ε -/
   def Close (ε a b : Rat) : Prop := a - b ≤ ε ∧ b - a ≤ ε
 
-  -- Every possible result of x satisfies P
+  /-- Every possible result of x satisfies P -/
   def Always {β : Type} : Rand β → (β → Prop) → Prop
     | .done b, P => P b
     | .flip next, P => ∀ c : Bool, Always (next c) P
 
   /-! Facts about `Rand` -/
 
-  -- Doing nothing at the end changes nothing. Same for the order of the brackets
+  /-- Doing nothing at the end changes nothing. Same for the order of the brackets -/
   instance : LawfulMonad Rand := LawfulMonad.mk'
     (id_map := by
       intro β x
@@ -71,7 +71,7 @@ namespace Prob
       | done b => rfl
       | flip next ih => exact congrArg Rand.flip (funext ih))
 
-  -- First run x, then f and g: if f and g agree on each result, the totals agree
+  /-- First run x, then f and g: if f and g agree on each result, the totals agree -/
   theorem Pr_bind_congr {β γ δ : Type} (x : Rand β) (f : β → Rand γ) (g : β → Rand δ)
       (E : γ → Bool) (E' : δ → Bool) (h : ∀ b : β, Pr (f b) E = Pr (g b) E') :
       Pr (x >>= f) E = Pr (x >>= g) E' := by
@@ -82,7 +82,7 @@ namespace Prob
         (Pr (next false >>= g) E' + Pr (next true >>= g) E') / 2
       rw [ih false, ih true]
 
-  -- Same idea, when f is the average of g and h
+  /-- Same idea, when f is the average of g and h -/
   theorem Pr_bind_avg {β γ : Type} (x : Rand β) (f g h : β → Rand γ) (E : γ → Bool)
       (H : ∀ b : β, Pr (f b) E = (Pr (g b) E + Pr (h b) E) / 2) :
       Pr (x >>= f) E = (Pr (x >>= g) E + Pr (x >>= h) E) / 2 := by
@@ -95,7 +95,7 @@ namespace Prob
       rw [ih false, ih true]
       grind
 
-  -- Changing the result with f, then checking E, is checking E after f
+  /-- Changing the result with f, then checking E, is checking E after f -/
   theorem Pr_map {β γ : Type} (x : Rand β) (f : β → γ) (E : γ → Bool) :
       Pr (f <$> x) E = Pr x (fun b => E (f b)) := by
     induction x with
@@ -104,7 +104,7 @@ namespace Prob
       show (Pr (f <$> next false) E + Pr (f <$> next true) E) / 2 = _
       rw [ih false, ih true]; rfl
 
-  -- What never happens has probability 0
+  /-- What never happens has probability 0 -/
   theorem Pr_zero {β : Type} (x : Rand β) (E : β → Bool)
       (h : Always x (fun b => E b = false)) : Pr x E = 0 := by
     induction x with
@@ -129,7 +129,7 @@ namespace Prob
     | done b => exact h
     | flip next ih => exact fun c => ih c (h c)
 
-  -- Coins that nobody looks at change nothing
+  /-- Coins that nobody looks at change nothing -/
   theorem Pr_const {β γ : Type} (x : Rand β) (y : Rand γ) (E : γ → Bool) :
       Pr (x >>= fun _ => y) E = Pr y E := by
     induction x with
@@ -138,12 +138,12 @@ namespace Prob
       show (Pr (next false >>= _) E + Pr (next true >>= _) E) / 2 = _
       rw [ih, ih]; grind
 
-  -- The order of the brackets does not matter
+  /-- The order of the brackets does not matter -/
   theorem Pr_assoc {β γ δ : Type} (x : Rand β) (f : β → Rand γ) (g : γ → Rand δ)
       (E : δ → Bool) : Pr ((x >>= f) >>= g) E = Pr (x >>= fun b => f b >>= g) E := by
     rw [bind_assoc]
 
-  -- A probability is between 0 and 1
+  /-- A probability is between 0 and 1 -/
   theorem Pr_range {β : Type} (x : Rand β) (E : β → Bool) : 0 ≤ Pr x E ∧ Pr x E ≤ 1 := by
     induction x with
     | done b => simp only [Pr]; split <;> decide

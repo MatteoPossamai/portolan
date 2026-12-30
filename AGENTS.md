@@ -25,6 +25,7 @@ With this, users can define their own functionalities, plug them into a specific
 
 - Inspect the current files and their history before assuming the repository is empty or deciding what artifacts it needs.
 - Match the requested task. Do not create code, a roadmap, or a new research agenda just because the repository currently has little code.
+- Before writing or reviewing Lean code, follow the [lean-guidelines](.agents/skills/lean-guidelines/SKILL.md) skill.
 - For code work, make focused changes and use existing project conventions. For research work, prefer concise notes that preserve citations and distinguish source material from the project's own hypotheses.
 - Do not download or copy papers into the repository unless asked. Links and short, sourced notes are usually sufficient.
 - The user must ask explicitly to make a code change before you do. Avoid writing code unless asked. The same is true for committing the code once allowed. If asked to commit, make sure you are not in main and let the user know in case.

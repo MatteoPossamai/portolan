@@ -48,6 +48,10 @@ in `Impl.lean`. Axiom 1 is not stated yet.
 | 3 | for a run of a Z without coins, a Z that only replays its messages is just as good | `canonical_correct` |
 | 4 | if some Z tells two worlds apart, a Z without coins does too | `deterministic_complete` |
 
+Axiom 3 has one condition that the paper does not write: the run must finish, so Z gave its answer
+(`β m ≠ none`). Without it the axiom is false here: a run can also end with `none` because it was cut
+off, and that says nothing about which messages Z saw.
+
 ## Examples
 
 Both examples start with:
@@ -99,7 +103,7 @@ Every protocol realizes itself: the simulator S is the attacker A.
 
 ```lean
 -- Use our machines as the meaning of UC (payload Bool, 1 party)
-instance : UC.Abstract.UCSemantics := createUcSemantic Bool 1
+instance : UC.Abstract.UCSemantics := createUCSemantics Bool 1
 
 example (p : Prot Bool 1) : UC.Abstract.UCRealizes p p :=
   fun A => ⟨A, fun _ => rfl⟩
@@ -112,8 +116,8 @@ channel. It uses the ready-made machines in [Protocols/Gadgets.lean](../Protocol
 
 ## Limits today
 
-- No party can be corrupted yet (`corrupted_set` is always `false`).
-- A run stops after `MAX_ITER` messages. If Z has not answered by then, the result is `none`.
+- No party can be corrupted yet (`corruptedSet` is always `false`).
+- A run stops after `maxIter` messages. If Z has not answered by then, the result is `none`.
 
 ## Build
 

@@ -2,7 +2,9 @@ import Portolan.Prob.Coin
 
 /-! Definition of concepts of Universal Composability (UC)
     Academic references:
-    - https://eprint.iacr.org/2000/067.pdf
+    - Axioms and definitions: "Universal Composability is Robust Compilation" (UC is RC),
+      §2.1 and §3.2.1, https://squera.github.io/pdf/uc-is-sc-j.pdf
+    - UC itself: Canetti, https://eprint.iacr.org/2000/067.pdf
 -/
 
 set_option autoImplicit false
@@ -18,6 +20,7 @@ namespace UC
 
     open Prob
 
+    /-- What a UC framework must provide (UC is RC, Definition 1) -/
     class UCSemantics where
         Prot  : Type 1
         Adv   : Type 1
@@ -29,34 +32,38 @@ namespace UC
 
     open UCSemantics
 
-    -- Pr[Exec(p, a, z) = 1]: how likely Z is to answer 1
-    -- Used when comparing ideal and real world: the two probabilities must be the same
+    /-- Pr[Exec(p, a, z) = 1]: how likely Z is to answer 1
+    Used when comparing ideal and real world: the two probabilities must be the same -/
     def prOne [UCSemantics] (p : Prot) (a : Adv) (z : Env) : Rat :=
       Pr (exec p a z) (fun b => b = some true)
 
+    /-- π is as secure as F (UC is RC, Definition 2, perfect emulation).
+    Difference from the paper: it compares only the answer 1, the paper compares 0 and 1 -/
     def UCRealizes [UCSemantics] (π F : Prot) : Prop :=
       ∀ A, ∃ S, ∀ Z, prOne π A Z = prOne F S Z
 
+    /-- The axioms of UC is RC, §3.2.1. Axiom 1 is not stated yet -/
     class UCAxioms extends UCSemantics where
         [decMsg : DecidableEq Msg]                 -- Messages can be compared
-        β : List Msg -> Option Bool                -- Extraction of the output Boolean
+        β : List Msg → Option Bool                 -- Extraction of the output Boolean
 
-        -- Axiom 2: Statement that outcomes of exec and execT are related
-        -- Running execT and then reading its final bit is the same as running exec
-        -- Stronger than the paper's version, which only compares the probabilities
+        /-- Axiom 2: running execT and then reading its final bit is the same as running exec.
+        Stronger than the paper's version, which only compares the probabilities -/
         ax2 : ∀ p a z, β <$> execT p a z = exec p a z
 
-        canonical: List Msg -> Env                 -- Canonical environment
-        deterministic : Env -> Prop                -- "this Z uses no coins"; to be defined later
-        -- Axiom 3: Environment correctness, for runs that finish (β m ≠ none)
-        ax3 : ∀ z m, deterministic z -> (∃ p a, 0 < Pr (execT p a z) (fun l => l = m)) ->
-          β m ≠ none -> ∀ p a,
+        canonical : List Msg → Env                 -- Canonical environment
+        deterministic : Env → Prop                 -- "this Z uses no coins"
+
+        /-- Axiom 3: the canonical environment is correct.
+        Extra condition, not in the paper: the run finishes (β m ≠ none) -/
+        ax3 : ∀ z m, deterministic z → (∃ p a, 0 < Pr (execT p a z) (fun l => l = m)) →
+          β m ≠ none → ∀ p a,
             Pr (execT p a z) (fun l => l = m) = Pr (execT p a (canonical m)) (fun l => l = m) ∧
             Pr (execT p a (canonical m)) (fun l => l = m) =
               Pr (exec p a (canonical m)) (fun b => b = β m)
 
-        -- Axiom 4: Deterministic Environment are Complete
-        ax4: ∀ A π S F, (∃ Z, prOne π A Z ≠ prOne F S Z) ->
+        /-- Axiom 4: deterministic environments are complete -/
+        ax4 : ∀ A π S F, (∃ Z, prOne π A Z ≠ prOne F S Z) →
           ∃ Zₙ, deterministic Zₙ ∧ prOne π A Zₙ ≠ prOne F S Zₙ
 
   end Abstract
