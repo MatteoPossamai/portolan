@@ -1,9 +1,14 @@
 name = "portolan"
 version = "0.1.0"
-defaultTargets = ["Portolan", "portolan"]
+defaultTargets = ["Portolan", "Attacks", "portolan"]
 
 [[lean_lib]]
 name = "Portolan"
+
+# Known attacks, which must keep failing. Every file in the folder is checked
+[[lean_lib]]
+name = "Attacks"
+globs = ["Attacks.+"]
 
 [[lean_exe]]
 name = "portolan"
