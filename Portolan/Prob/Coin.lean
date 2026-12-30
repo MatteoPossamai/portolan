@@ -2,7 +2,7 @@ set_option autoImplicit false
 
 namespace Prob
 
-  /- A computation that can flip coins, drawn as a tree:
+  /-- A computation that can flip coins, drawn as a tree:
 
         coin              flip
                          /    \
@@ -17,44 +17,47 @@ namespace Prob
 
   namespace Rand
 
-    -- Run x, then give its result to f
+    /-- Run x, then give its result to f -/
     def bind {β γ : Type} : Rand β → (β → Rand γ) → Rand γ
       | done b, f => f b
       | flip next, f => flip (fun c => (next c).bind f)
 
-    -- Allows the `do` notation
+    /-- Allows the `do` notation -/
     instance : Monad Rand where
       pure := done
       bind := bind
 
-    -- Run x once, reading the coins from an endless stream: coin i is `stream i`
+    /-- Run x once, reading the coins from an endless stream: coin i is `stream i` -/
     def sample {β : Type} : Rand β → (Nat → Bool) → β
       | done b, _ => b
       | flip next, stream => (next (stream 0)).sample (fun i => stream (i + 1))
 
   end Rand
 
-  /- Flips a coin, and works as a source of randomness
+  /-- Flips a coin, and works as a source of randomness
     Usage:
       let b1 ← coin
       let b2 ← coin
   -/
   def coin : Rand Bool := .flip .done
 
-  -- Pr x E: exact probability that the result of x satisfies E
-  -- At a flip, it is the average of the two branches
+  /-- Pr x E: exact probability that the result of x satisfies E
+  At a flip, it is the average of the two branches -/
   def Pr {β : Type} : Rand β → (β → Bool) → Rat
     | .done b, E => if E b then 1 else 0
     | .flip next, E => (Pr (next false) E + Pr (next true) E) / 2
 
-  -- Every possible result of x satisfies P
+  /-- a and b differ by at most ε -/
+  def Close (ε a b : Rat) : Prop := a - b ≤ ε ∧ b - a ≤ ε
+
+  /-- Every possible result of x satisfies P -/
   def Always {β : Type} : Rand β → (β → Prop) → Prop
     | .done b, P => P b
     | .flip next, P => ∀ c : Bool, Always (next c) P
 
   /-! Facts about `Rand` -/
 
-  -- Doing nothing at the end changes nothing. Same for the order of the brackets
+  /-- Doing nothing at the end changes nothing. Same for the order of the brackets -/
   instance : LawfulMonad Rand := LawfulMonad.mk'
     (id_map := by
       intro β x
@@ -68,7 +71,7 @@ namespace Prob
       | done b => rfl
       | flip next ih => exact congrArg Rand.flip (funext ih))
 
-  -- First run x, then f and g: if f and g agree on each result, the totals agree
+  /-- First run x, then f and g: if f and g agree on each result, the totals agree -/
   theorem Pr_bind_congr {β γ δ : Type} (x : Rand β) (f : β → Rand γ) (g : β → Rand δ)
       (E : γ → Bool) (E' : δ → Bool) (h : ∀ b : β, Pr (f b) E = Pr (g b) E') :
       Pr (x >>= f) E = Pr (x >>= g) E' := by
@@ -79,7 +82,7 @@ namespace Prob
         (Pr (next false >>= g) E' + Pr (next true >>= g) E') / 2
       rw [ih false, ih true]
 
-  -- Same idea, when f is the average of g and h
+  /-- Same idea, when f is the average of g and h -/
   theorem Pr_bind_avg {β γ : Type} (x : Rand β) (f g h : β → Rand γ) (E : γ → Bool)
       (H : ∀ b : β, Pr (f b) E = (Pr (g b) E + Pr (h b) E) / 2) :
       Pr (x >>= f) E = (Pr (x >>= g) E + Pr (x >>= h) E) / 2 := by
@@ -92,7 +95,7 @@ namespace Prob
       rw [ih false, ih true]
       grind
 
-  -- Changing the result with f, then checking E, is checking E after f
+  /-- Changing the result with f, then checking E, is checking E after f -/
   theorem Pr_map {β γ : Type} (x : Rand β) (f : β → γ) (E : γ → Bool) :
       Pr (f <$> x) E = Pr x (fun b => E (f b)) := by
     induction x with
@@ -101,29 +104,72 @@ namespace Prob
       show (Pr (f <$> next false) E + Pr (f <$> next true) E) / 2 = _
       rw [ih false, ih true]; rfl
 
-  -- What never happens has probability 0
+  /-- First run x, then f or g: if g is at least as likely on each result, so is the total -/
+  theorem Pr_bind_le {β γ δ : Type} (x : Rand β) (f : β → Rand γ) (g : β → Rand δ)
+      (E : γ → Bool) (E' : δ → Bool) (h : ∀ b : β, Pr (f b) E ≤ Pr (g b) E') :
+      Pr (x >>= f) E ≤ Pr (x >>= g) E' := by
+    induction x with
+    | done b => exact h b
+    | flip next ih =>
+      show (Pr (next false >>= f) E + Pr (next true >>= f) E) / 2 ≤
+        (Pr (next false >>= g) E' + Pr (next true >>= g) E') / 2
+      have := ih false; have := ih true; grind
+
+  /-- If E implies E', then E' is at least as likely -/
+  theorem Pr_mono {β : Type} (x : Rand β) (E E' : β → Bool)
+      (h : ∀ b : β, E b = true → E' b = true) : Pr x E ≤ Pr x E' := by
+    induction x with
+    | done b => have := h b; simp only [Pr]; grind
+    | flip next ih => have := ih false; have := ih true; simp only [Pr]; grind
+
+  /-- Two events that agree on every possible result have the same probability -/
+  theorem Pr_congr {β : Type} (x : Rand β) (E E' : β → Bool)
+      (h : Always x (fun b => E b = E' b)) : Pr x E = Pr x E' := by
+    induction x with
+    | done b => simp only [Always] at h; simp only [Pr, h]
+    | flip next ih => simp only [Pr, ih false (h false), ih true (h true)]
+
+  /-- What never happens has probability 0 -/
   theorem Pr_zero {β : Type} (x : Rand β) (E : β → Bool)
       (h : Always x (fun b => E b = false)) : Pr x E = 0 := by
     induction x with
     | done b => simp only [Always] at h; simp [Pr, h]
     | flip next ih => simp only [Pr, ih false (h false), ih true (h true)]; grind
 
+  /-- If P implies Q, and P always holds, then Q always holds -/
   theorem Always_mono {β : Type} (x : Rand β) (P Q : β → Prop) (h : ∀ b : β, P b → Q b)
       (hx : Always x P) : Always x Q := by
     induction x with
     | done b => exact h b hx
     | flip next ih => exact fun c => ih c (hx c)
 
+  /-- First run x, then f: if P always holds after f, it always holds at the end -/
   theorem Always_bind {β γ : Type} (x : Rand β) (f : β → Rand γ) (P : γ → Prop)
       (h : ∀ b : β, Always (f b) P) : Always (x >>= f) P := by
     induction x with
     | done b => exact h b
     | flip next ih => exact fun c => ih c
 
+  /-- Changing the result with f, then checking P, is checking P after f -/
   theorem Always_map {β γ : Type} (x : Rand β) (f : β → γ) (P : γ → Prop)
       (h : Always x (fun b => P (f b))) : Always (f <$> x) P := by
     induction x with
     | done b => exact h
     | flip next ih => exact fun c => ih c (h c)
+
+  /-- Coins that nobody looks at change nothing -/
+  theorem Pr_const {β γ : Type} (x : Rand β) (y : Rand γ) (E : γ → Bool) :
+      Pr (x >>= fun _ => y) E = Pr y E := by
+    induction x with
+    | done b => rfl
+    | flip next ih =>
+      show (Pr (next false >>= _) E + Pr (next true >>= _) E) / 2 = _
+      rw [ih, ih]; grind
+
+  /-- A probability is between 0 and 1 -/
+  theorem Pr_range {β : Type} (x : Rand β) (E : β → Bool) : 0 ≤ Pr x E ∧ Pr x E ≤ 1 := by
+    induction x with
+    | done b => simp only [Pr]; split <;> decide
+    | flip next ih => have := ih false; have := ih true; simp only [Pr]; grind
 
 end Prob
