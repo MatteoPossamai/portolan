@@ -72,6 +72,12 @@ namespace UC
         | .env => {w with env := m}
         | .func => {w with func := m}
 
+    def zView {α : Type} {n : Nat} (e : Endpoint n)
+        (inp out : Message α n) : List (Message α n) :=
+      match e with
+        | .env => List.cons inp [out]
+        | _  => []
+
     def run {α : Type} {n : Nat} [Inhabited α] :
         Nat → World α n → Message α n → Prob.Rand (Bool × List (Message α n))
       | 0, _, _ => do                                   -- out of fuel
@@ -88,13 +94,13 @@ namespace UC
             -- Does nothing -> Control goes back to the environment
             let wake : Message α n := { src := e, dst := .env, kind := .wake, payload := default }
             let (b, rest) ← run k w' wake
-            pure (b, msg :: rest)
+            pure (b, zView e msg wake ++ rest)
           | some next =>
             match e, next.kind with
               | .env, .final b => pure (b, [msg, next])
               | _, _ =>
                   let (b, rest) ← run k w' next
-                  pure (b, msg :: rest)
+                  pure (b, zView e msg next ++ rest)
 
     -- Constant
     def MAX_ITER: Nat := 1000000
@@ -162,6 +168,12 @@ namespace UC
           exact h
       )
 
+    theorem beta_append {α : Type} {n : Nat} (p l : List (Message α n)) (b : Bool)
+        (h : beta l = some b) : beta (p ++ l) = some b := by
+      induction p with
+      | nil => exact h
+      | cons x xs ih => exact beta_cons x (xs ++ l) b ih
+
     theorem run_beta {α : Type} {n : Nat} [Inhabited α] :
         ∀ (k : Nat) (w : World α n) (msg : Message α n) (st : Nat × Nat),
         beta ((run k w msg).run st).1.2 = some ((run k w msg).run st).1.1 := by
@@ -181,12 +193,12 @@ namespace UC
               rename_i r st' hstep              -- give readable names
               obtain ⟨s', out⟩ := r             -- r is the pair (s', out)
               cases out with                    -- by cases on out
-              | none => exact beta_cons _ _ _ (ih _ _ st') -- if none use beta_const
+              | none => exact beta_append _ _ _ (ih _ _ st') -- if none use beta_const
               | some next =>
                 simp only                                     -- tidy the goal
                 generalize hk : next.kind = kind              -- name it, and keep fact hk
                 cases e <;> cases kind <;> first
-                  | exact beta_cons _ _ _ (ih _ _ st')        -- branch C
+                  | exact beta_append _ _ _ (ih _ _ st')        -- branch C
                   | simp [beta, StateT.pure, pure, hk]        -- branch B
                 )
 
