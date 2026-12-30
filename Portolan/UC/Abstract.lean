@@ -46,8 +46,8 @@ namespace UC
 
         canonical: List Msg -> Env                 -- Canonical environment
         deterministic : Env -> Prop                -- "this Z uses no coins"; to be defined later
-        -- Axiom 3: Environment correctness
-        ax3 : ∀ z m, deterministic z -> (∃ p a t, execT p a z t = m) ->
+        -- Axiom 3: Environment correctness, for runs that finish (β m ≠ none)
+        ax3 : ∀ z m, deterministic z -> (∃ p a t, execT p a z t = m) -> β m ≠ none ->
           ∀ p a t, (execT p a z t = m ↔ execT p a (canonical m) t = m) ∧
             (exec p a (canonical m) t = β m ↔ execT p a (canonical m) t = m)
 
