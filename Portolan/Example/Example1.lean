@@ -30,12 +30,12 @@ def env : Machine Bool numParties where
 def prot : Prot Bool numParties := { parties := fun _ => idle, func := idle }
 
 -- One run, with the coins read from an endless stream
-#eval (exec prot idle env).sample (fun _ => false)
-#eval (exec prot idle env).sample (fun _ => true)
-#eval (execT prot idle env).sample (fun _ => true)
+#eval (exec 100 prot idle env).sample (fun _ => false)
+#eval (exec 100 prot idle env).sample (fun _ => true)
+#eval (execT 100 prot idle env).sample (fun _ => true)
 
 -- Exact probability over all coins that Z answers true
-#eval Prob.Pr (exec prot idle env) (fun b => b = some true)
+#eval Prob.Pr (exec 100 prot idle env) (fun b => b = some true)
 
 /- Output:
 
@@ -43,7 +43,7 @@ some false                                         ← every coin is false
 some true                                          ← every coin is true
 [{ src := env, dst := env, kind := initial, ... },  ← startMessage
  { src := env, dst := env, kind := final true, ... }]  ← Z's output
-(1 : Rat)/2                                        ← Z's answer is one fair coin
+1 / 2                                              ← Z's answer is one fair coin
 
 -/
 

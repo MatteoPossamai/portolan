@@ -8,3 +8,9 @@ name = "Portolan"
 [[lean_exe]]
 name = "portolan"
 root = "Main"
+
+# Real numbers and limits. Keep `rev` equal to the version in `lean-toolchain`
+[[require]]
+name = "mathlib"
+scope = "leanprover-community"
+rev = "v4.36.0"

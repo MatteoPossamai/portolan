@@ -1,5 +1,10 @@
 import Portolan.UC.Abstract
 import Portolan.Prob.Coin
+import Mathlib.Algebra.BigOperators.Field
+import Mathlib.Data.Rat.BigOperators
+import Mathlib.Topology.Order.MonotoneConvergence
+import Mathlib.Topology.Algebra.InfiniteSum.Order
+import Mathlib.Topology.Algebra.InfiniteSum.Real
 
 /-! How UC runs: machines that send messages, and the proofs of axioms 2-4.
 
@@ -117,9 +122,6 @@ namespace UC
                   let (b, rest) ← run k w' next
                   pure (b, zView e msg next ++ rest)
 
-    /-- A run stops after this many messages -/
-    def maxIter : Nat := 1000000
-
     /-- The first message of every run -/
     def startMessage {α : Type} {n : Nat} [Inhabited α] : Message α n := {
           src := .env,
@@ -140,26 +142,44 @@ namespace UC
           env := env,
           corruptedSet := corruptedSet }
 
-    /-- `Exec` in the paper: the answer of Z.
+    /-- The answer of Z in a run of at most k messages. To try examples: security is defined by
+    `prExec`, which never cuts a run.
     `<$>` changes the result of a random run: here it keeps one half of the pair -/
-    def exec {α : Type} {n : Nat} [Inhabited α] (prot : Prot α n) (adv : Machine α n)
+    def exec {α : Type} {n : Nat} [Inhabited α] (k : Nat) (prot : Prot α n) (adv : Machine α n)
         (env : Machine α n) : Prob.Rand (Option Bool) :=
-      Prod.fst <$> run maxIter (world prot adv env) startMessage
+      Prod.fst <$> run k (world prot adv env) startMessage
 
-    /-- `ExecT` in the paper: the messages that Z saw -/
-    def execT {α : Type} {n : Nat} [Inhabited α] (prot : Prot α n) (adv : Machine α n)
+    /-- The messages that Z saw in a run of at most k messages -/
+    def execT {α : Type} {n : Nat} [Inhabited α] (k : Nat) (prot : Prot α n) (adv : Machine α n)
         (env : Machine α n) : Prob.Rand (List (Message α n)) :=
-      Prod.snd <$> run maxIter (world prot adv env) startMessage
+      Prod.snd <$> run k (world prot adv env) startMessage
+
+    /-- Probability of an event over a run that is never cut: the limit of the probabilities with
+    at most k messages. A fixed k would let Z tell two worlds apart by counting messages -/
+    noncomputable def prRun {α : Type} {n : Nat} [Inhabited α] (w : World α n)
+        (msg : Message α n) (G : Option Bool × List (Message α n) → Bool) : ℝ :=
+      ⨆ k : Nat, (Prob.Pr (run k w msg) G : ℝ)
+
+    /-- Pr[Exec(Z, A, π) = b] in the paper: Z answers b -/
+    noncomputable def prExec {α : Type} {n : Nat} [Inhabited α] (p : Prot α n)
+        (a z : Machine α n) (b : Bool) : ℝ :=
+      prRun (world p a z) startMessage (fun r => r.1 = some b)
+
+    /-- Pr[ExecT(Z, A, π) = m] in the paper: the run finishes, and m is what Z saw -/
+    noncomputable def prExecT {α : Type} {n : Nat} [Inhabited α] [DecidableEq α] (p : Prot α n)
+        (a z : Machine α n) (m : List (Message α n)) : ℝ :=
+      prRun (world p a z) startMessage (fun r => r.1.isSome && r.2 = m)
 
     /-- UC, with our machines -/
     @[instance_reducible]
-    def createUCSemantics (α : Type) (n : Nat) [Inhabited α] : UC.Abstract.UCSemantics where
-      Prot  := Prot α n
-      Adv   := Machine α n
-      Env   := Machine α n
-      Msg   := Message α n
-      exec  := exec
-      execT := execT
+    noncomputable def createUCSemantics (α : Type) (n : Nat) [Inhabited α] [DecidableEq α] :
+        UC.Abstract.UCSemantics where
+      Prot := Prot α n
+      Adv := Machine α n
+      Env := Machine α n
+      Msg := Message α n
+      prExec := prExec
+      prExecT := prExecT
 
     /-- β in the paper: the answer written at the end of a trace, if any -/
     def beta {α : Type} {n : Nat} (list : List (Message α n)) : Option Bool :=
@@ -215,19 +235,20 @@ namespace UC
         simp only [afterEnv, said, Option.getD]
         cases next.kind <;> rfl
 
-    /-- A round where Z does not run: same thing happens for every environment E.
+    /-- A round where Z does not run: same thing happens for every environment E,
+    and for every number of messages left k.
     x is what the round gives: the new world, and the next message -/
-    theorem run_other {α : Type} {n : Nat} [Inhabited α] (k : Nat) (w : World α n)
+    theorem run_other {α : Type} {n : Nat} [Inhabited α] (w : World α n)
         (msg : Message α n) (hr : resolve w msg.dst ≠ .env) :
         ∃ (β : Type) (x : Prob.Rand β) (w' : β → World α n) (next : β → Message α n),
-          ∀ E : Machine α n, run (k + 1) { w with env := E } msg =
+          ∀ (k : Nat) (E : Machine α n), run (k + 1) { w with env := E } msg =
             x >>= fun r => run k { w' r with env := E } (next r) := by
       generalize he : resolve w msg.dst = e at hr
       refine ⟨_, (getMachine w e).step (getMachine w e).state msg,
         fun r => setMachine w e { getMachine w e with state := r.1 },
         fun r => (r.2.map fun sent => { sent with src := e }).getD
           { src := .env, dst := .env, kind := .wake, payload := default },
-        fun E => ?_⟩
+        fun k E => ?_⟩
       have he' : resolve { w with env := E } msg.dst = e := he
       simp only [run]
       rw [he']
@@ -243,35 +264,184 @@ namespace UC
     /-- `run` gives a bit and a trace: the bit is always the one at the end of the trace -/
     theorem run_beta {α : Type} {n : Nat} [Inhabited α] :
         ∀ (k : Nat) (w : World α n) (msg : Message α n),
-          (fun r => beta r.2) <$> run k w msg = Prod.fst <$> run k w msg := by
+          Prob.Always (run k w msg) (fun r => beta r.2 = r.1) := by
       intro k
       induction k with
       | zero => intro w msg; rfl
       | succ k ih =>
         intro w msg
         by_cases hr : resolve w msg.dst = .env
-        · rw [show run (k + 1) w msg = _ from run_env k w w.env msg hr, map_bind, map_bind]
-          refine congrArg (_ >>= ·) (funext fun r => ?_)
+        · rw [show run (k + 1) w msg = _ from run_env k w w.env msg hr]
+          refine Prob.Always_bind _ _ _ fun r => ?_
           unfold afterEnv
           split
           · rename_i b hb                    -- Z gave its final bit
-            simp [beta, hb]
+            simp [Prob.Always, pure, beta, hb]
           · rename_i hf                      -- Z goes on
-            have h := ih { w with env := { w.env with state := r.1 } } (said r.2)
-            simp only [Functor.map_map]
-            rw [← h]
-            exact congrArg (· <$> _) (funext fun q =>
-              beta_zView .env msg (said r.2) q.2 (fun b _ => hf b))
-        · obtain ⟨β, x, w', next, h⟩ := run_other k w msg hr
-          rw [show run (k + 1) w msg = _ from h w.env, map_bind, map_bind]
-          exact congrArg (_ >>= ·) (funext fun r => ih _ _)
+            refine Prob.Always_map _ _ _ (Prob.Always_mono _ _ _ (fun q hq => ?_) (ih _ _))
+            exact (beta_zView .env msg (said r.2) q.2 (fun b _ => hf b)).trans hq
+        · obtain ⟨β, x, w', next, h⟩ := run_other w msg hr
+          rw [show run (k + 1) w msg = _ from h k w.env]
+          exact Prob.Always_bind _ _ _ fun r => ih _ _
 
-    /-- Axiom 2, stronger than in the paper: same runs, not only same probabilities -/
-    theorem exec_beta {α : Type} {n : Nat} [Inhabited α] (p : Prot α n) (a z : Machine α n) :
-        beta <$> execT p a z = exec p a z := by
-      unfold execT exec
-      rw [Functor.map_map]
-      exact run_beta _ _ _
+    /-! Runs that are never cut -/
+
+    /-- More steps never make an event less likely, if it needs a finished run -/
+    theorem run_mono {α : Type} {n : Nat} [Inhabited α] :
+        ∀ (k : Nat) (w : World α n) (msg : Message α n)
+        (G : Option Bool × List (Message α n) → Bool), (∀ l, G (none, l) = false) →
+        Prob.Pr (run k w msg) G ≤ Prob.Pr (run (k + 1) w msg) G := by
+      intro k
+      induction k with
+      | zero =>
+        intro w msg G hG
+        have : Prob.Pr (run 0 w msg) G = 0 := by simp [run, pure, Prob.Pr, hG]
+        rw [this]; exact (Prob.Pr_range _ _).1
+      | succ k ih =>
+        intro w msg G hG
+        by_cases hr : resolve w msg.dst = .env
+        · rw [show run (k + 1) w msg = _ from run_env k w w.env msg hr,
+            show run (k + 1 + 1) w msg = _ from run_env (k + 1) w w.env msg hr]
+          refine Prob.Pr_bind_le _ _ _ _ _ fun r => ?_
+          unfold afterEnv
+          split
+          · exact Rat.le_refl
+          · rw [Prob.Pr_map, Prob.Pr_map]; exact ih _ _ _ (fun l => hG _)
+        · obtain ⟨β, x, w', next, h⟩ := run_other w msg hr
+          rw [show run (k + 1) w msg = _ from h k w.env,
+            show run (k + 1 + 1) w msg = _ from h (k + 1) w.env]
+          exact Prob.Pr_bind_le _ _ _ _ _ fun r => ih _ _ _ hG
+
+    theorem run_bdd {α : Type} {n : Nat} [Inhabited α] (w : World α n) (msg : Message α n)
+        (G : Option Bool × List (Message α n) → Bool) :
+        BddAbove (Set.range fun k : Nat => (Prob.Pr (run k w msg) G : ℝ)) :=
+      ⟨1, by
+        rintro _ ⟨k, rfl⟩
+        show (Prob.Pr (run k w msg) G : ℝ) ≤ 1
+        exact_mod_cast (Prob.Pr_range (run k w msg) G).2⟩
+
+    theorem le_prRun {α : Type} {n : Nat} [Inhabited α] (k : Nat) (w : World α n)
+        (msg : Message α n) (G : Option Bool × List (Message α n) → Bool) :
+        (Prob.Pr (run k w msg) G : ℝ) ≤ prRun w msg G := le_ciSup (run_bdd w msg G) k
+
+    /-- The probabilities with at most k messages get as close as we want to `prRun` -/
+    theorem prRun_tendsto {α : Type} {n : Nat} [Inhabited α] (w : World α n) (msg : Message α n)
+        (G : Option Bool × List (Message α n) → Bool) (hG : ∀ l, G (none, l) = false) :
+        Filter.Tendsto (fun k : Nat => (Prob.Pr (run k w msg) G : ℝ)) Filter.atTop
+          (nhds (prRun w msg G)) :=
+      tendsto_atTop_ciSup (monotone_nat_of_le_succ fun k => by
+        exact_mod_cast run_mono k w msg G hG) (run_bdd w msg G)
+
+    /-- What is possible is already possible in some run of at most k messages -/
+    theorem exists_run_pos {α : Type} {n : Nat} [Inhabited α] (w : World α n) (msg : Message α n)
+        (G : Option Bool × List (Message α n) → Bool) (h : 0 < prRun w msg G) :
+        ∃ k : Nat, 0 < Prob.Pr (run k w msg) G := by
+      obtain ⟨k, hk⟩ := exists_lt_of_lt_ciSup h
+      exact ⟨k, by exact_mod_cast hk⟩
+
+    /-- Same probability for every k, same probability for the run that is never cut -/
+    theorem prRun_congr {α : Type} {n : Nat} [Inhabited α] {w w' : World α n}
+        {msg : Message α n} {G G' : Option Bool × List (Message α n) → Bool}
+        (h : ∀ k : Nat, Prob.Pr (run k w msg) G = Prob.Pr (run k w' msg) G') :
+        prRun w msg G = prRun w' msg G' :=
+      iSup_congr fun k => by rw [h k]
+
+    theorem prExecT_nonneg {α : Type} {n : Nat} [Inhabited α] [DecidableEq α] (p : Prot α n)
+        (a z : Machine α n) (m : List (Message α n)) : 0 ≤ prExecT p a z m :=
+      le_trans (by exact_mod_cast (Prob.Pr_range _ _).1) (le_prRun 0 _ _ _)
+
+    /-- A trace that can happen always contains the answer of Z -/
+    theorem trace_finished {α : Type} {n : Nat} [Inhabited α] [DecidableEq α] (p : Prot α n)
+        (a z : Machine α n) (m : List (Message α n)) (h : 0 < prExecT p a z m) :
+        beta m ≠ none := by
+      intro hm
+      obtain ⟨k, hk⟩ := exists_run_pos _ _ _ h
+      rw [Prob.Pr_zero _ _ (Prob.Always_mono _ _ _ (fun r hr => ?_) (run_beta _ _ _))] at hk
+      · exact absurd hk (by decide)
+      · by_cases h2 : r.2 = m
+        · rw [h2, hm] at hr; simp [← hr]
+        · simp [h2]
+
+    /-! Axiom 2: the answer is the last message of the trace -/
+
+    /-- If the trace m contains the answer b, "the trace is m" and "the answer is b and the trace
+    is m" are the same event. Otherwise the second one never happens -/
+    theorem prRun_answer_trace {α : Type} {n : Nat} [Inhabited α] [DecidableEq α]
+        (w : World α n) (msg : Message α n) (b : Bool) (m : List (Message α n)) :
+        prRun w msg (fun r => decide (r.1 = some b) && decide (r.2 = m)) =
+          if beta m = some b then prRun w msg (fun r => r.1.isSome && decide (r.2 = m)) else 0 := by
+      split
+      · rename_i hm
+        refine prRun_congr fun k => Prob.Pr_congr _ _ _
+          (Prob.Always_mono _ _ _ (fun r hr => ?_) (run_beta _ _ _))
+        by_cases h2 : r.2 = m
+        · rw [h2, hm] at hr; simp [← hr]
+        · simp [h2]
+      · rename_i hm
+        have h0 : ∀ k : Nat, (Prob.Pr (run k w msg)
+            (fun r => decide (r.1 = some b) && decide (r.2 = m)) : ℝ) = 0 := fun k => by
+          rw [Prob.Pr_zero _ _ (Prob.Always_mono _ _ _ (fun r hr => ?_) (run_beta _ _ _))]
+          · norm_num
+          · by_cases h2 : r.2 = m
+            · rw [h2] at hr; simp [← hr, hm]
+            · simp [h2]
+        simp [prRun, h0]
+
+    /-- Adding up over finitely many traces -/
+    theorem sum_Pr {β M : Type} [DecidableEq M] (x : Prob.Rand β) (E : β → Bool) (g : β → M)
+        (s : Finset M) : ∑ m ∈ s, Prob.Pr x (fun r => E r && decide (g r = m)) =
+          Prob.Pr x (fun r => E r && decide (g r ∈ s)) := by
+      induction x with
+      | done r => cases hE : E r <;> simp [Prob.Pr, hE]
+      | flip next ih => simp only [Prob.Pr, ← Finset.sum_div, Finset.sum_add_distrib, ih]
+
+    /-- A random run has finitely many results -/
+    theorem finite_results {β M : Type} [DecidableEq M] (x : Prob.Rand β) (g : β → M) :
+        ∃ s : Finset M, Prob.Always x (fun r => g r ∈ s) := by
+      induction x with
+      | done r => exact ⟨{g r}, Finset.mem_singleton_self _⟩
+      | flip next ih =>
+        obtain ⟨s0, h0⟩ := ih false
+        obtain ⟨s1, h1⟩ := ih true
+        refine ⟨s0 ∪ s1, fun c => ?_⟩
+        cases c
+        · exact Prob.Always_mono _ _ _ (fun _ h => Finset.mem_union_left _ h) h0
+        · exact Prob.Always_mono _ _ _ (fun _ h => Finset.mem_union_right _ h) h1
+
+    /-- Axiom 2: the probability of the answer b is the sum over all the traces with answer b -/
+    theorem exec_sum {α : Type} {n : Nat} [Inhabited α] [DecidableEq α] (p : Prot α n)
+        (a z : Machine α n) (b : Bool) :
+        HasSum (fun m => if beta m = some b then prExecT p a z m else 0) (prExec p a z b) := by
+      have hf : (fun m => if beta m = some b then prExecT p a z m else 0) = fun m =>
+          prRun (world p a z) startMessage
+            (fun r => decide (r.1 = some b) && decide (r.2 = m)) :=
+        funext fun m => (prRun_answer_trace _ _ b m).symm
+      rw [hf]
+      refine hasSum_of_isLUB_of_nonneg _ (fun m =>
+        le_trans (by exact_mod_cast (Prob.Pr_range _ _).1) (le_prRun 0 _ _ _)) ⟨?_, ?_⟩
+      · -- finitely many traces never add up to more than the probability of b
+        rintro _ ⟨s, rfl⟩
+        refine le_of_tendsto' (tendsto_finsetSum s fun m _ =>
+          prRun_tendsto (world p a z) startMessage _ (by simp)) fun k => ?_
+        refine le_trans ?_ (le_prRun k _ _ _)
+        have h := sum_Pr (run k (world p a z) startMessage) (fun r => decide (r.1 = some b))
+          Prod.snd s
+        have h' := Prob.Pr_mono (run k (world p a z) startMessage)
+          (fun r => decide (r.1 = some b) && decide (r.2 ∈ s)) (fun r => decide (r.1 = some b))
+          (fun r hr => (Bool.and_eq_true _ _ ▸ hr).1)
+        exact_mod_cast h.le.trans h'
+      · -- for each k, finitely many traces are enough
+        intro u hu
+        refine ciSup_le fun k => ?_
+        obtain ⟨s, hs⟩ := finite_results (run k (world p a z) startMessage) Prod.snd
+        refine le_trans ?_ (hu ⟨s, rfl⟩)
+        refine le_trans (le_of_eq ?_) (Finset.sum_le_sum fun m _ => le_prRun k _ _ _)
+        have h := sum_Pr (run k (world p a z) startMessage) (fun r => decide (r.1 = some b))
+          Prod.snd s
+        have h' := Prob.Pr_congr (run k (world p a z) startMessage)
+          (fun r => decide (r.1 = some b)) (fun r => decide (r.1 = some b) && decide (r.2 ∈ s))
+          (Prob.Always_mono _ _ _ (fun r hr => by simp [show r.2 ∈ s from hr]) hs)
+        exact_mod_cast h'.trans h.symm
 
     /-- "Non-probabilistic" in the paper: Z never flips a coin -/
     def deterministic {α : Type} {n : Nat} (z : Machine α n) : Prop :=
@@ -378,7 +548,7 @@ namespace UC
           · rw [afterEnv_go _ _ _ _ _ _ hf]
             apply Prob.Always_map
             exact Prob.Always_mono _ _ _ (fun r h => ⟨rfl, fun h' => absurd h' hf, h⟩) (ih _ _ _)
-        · obtain ⟨β, x, w', next, h⟩ := run_other k w msg hr
+        · obtain ⟨β, x, w', next, h⟩ := run_other w msg hr
           rw [h]
           exact Prob.Always_bind _ _ _ (fun r => ih _ _ _)
 
@@ -450,40 +620,42 @@ namespace UC
                   exact hi (Option.some.inj h)) (afterEnv_head _ _ _ _ _ _))]
                 simp [pure, Prob.Pr, hne]
               · cases b <;> simp [pure, Prob.Pr, hne]
-        · obtain ⟨β, x, w', next, h⟩ := run_other k w msg hr
+        · obtain ⟨β, x, w', next, h⟩ := run_other w msg hr
           rw [h, h]
           exact ⟨Prob.Pr_bind_congr _ _ _ _ _ (fun r => (ih _ _ _ _ hl hb).1),
             Prob.Pr_bind_congr _ _ _ _ _ (fun r => (ih _ _ s _ hl hb).2)⟩
 
-    /-- Axiom 3, with one condition that the paper does not write: `hdone`, the run finished.
-    Without it, a run cut off elsewhere also gives `none`, and the second equality fails -/
+    /-- Axiom 3 -/
     theorem canonical_correct {α : Type} {n : Nat} [Inhabited α] [DecidableEq α]
-        (z : Machine α n) (m : List (Message α n)) (hz : deterministic z)
-        (hm : ∃ (p : Prot α n) (a : Machine α n), 0 < Prob.Pr (execT p a z) (fun l => l = m))
-        (hdone : beta m ≠ none) (p : Prot α n) (a : Machine α n) :
-        Prob.Pr (execT p a z) (fun l => l = m) =
-            Prob.Pr (execT p a (canonical m)) (fun l => l = m) ∧
-          Prob.Pr (execT p a (canonical m)) (fun l => l = m) =
-            Prob.Pr (exec p a (canonical m)) (fun b => b = beta m) := by
+        (z : Machine α n) (m : List (Message α n)) (b : Bool) (hz : deterministic z)
+        (hm : ∃ (p : Prot α n) (a : Machine α n), 0 < prExecT p a z m)
+        (hb : beta m = some b) (p : Prot α n) (a : Machine α n) :
+        prExecT p a z m = prExecT p a (canonical m) m ∧
+          prExecT p a (canonical m) m = prExec p a (canonical m) b := by
       obtain ⟨f, hf⟩ := hz
-      obtain ⟨b, hb⟩ := Option.ne_none_iff_exists'.mp hdone
       have hfol : follows f z.state m := by
         obtain ⟨p', a', h⟩ := hm
-        apply Classical.byContradiction
-        intro hno                              -- if Z does not follow m, then m never happens
-        have h0 : Prob.Pr (execT p' a' z) (fun l => l = m) = 0 := by
-          apply Prob.Pr_zero
-          apply Prob.Always_map
-          exact Prob.Always_mono _ _ _
-            (fun r hr => decide_eq_false (fun h' => hno (h' ▸ hr)))
-            (run_follows z f hf maxIter (world p' a' z) startMessage z.state)
-        rw [h0] at h
-        exact absurd h (by decide)
-      have key := lockstep z f hf m b hb maxIter (world p a z) startMessage z.state m hfol hb
-      unfold execT exec
-      rw [hb]
-      simp only [Prob.Pr_map]
-      exact key
+        obtain ⟨k, hk⟩ := exists_run_pos _ _ _ h
+        by_contra hno                          -- if Z does not follow m, then m never happens
+        have h0 : Prob.Pr (run k (world p' a' z) startMessage)
+            (fun r => r.1.isSome && decide (r.2 = m)) = 0 := by
+          refine Prob.Pr_zero _ _ (Prob.Always_mono _ _ _ (fun r hr => ?_)
+            (run_follows z f hf k (world p' a' z) startMessage z.state))
+          have h2 : r.2 ≠ m := fun h2 => hno (h2 ▸ hr)
+          simp [h2]
+        rw [h0] at hk
+        exact absurd hk (by decide)
+      -- m contains an answer, so a run with trace m is always finished
+      have hdone : ∀ (k : Nat) (w : World α n), Prob.Pr (run k w startMessage)
+          (fun r => r.1.isSome && decide (r.2 = m)) =
+            Prob.Pr (run k w startMessage) (fun r => decide (r.2 = m)) := fun k w =>
+        Prob.Pr_congr _ _ _ (Prob.Always_mono _ _ _ (fun r hr => by
+          by_cases h2 : r.2 = m
+          · rw [h2, hb] at hr; simp [← hr]
+          · simp [h2]) (run_beta _ _ _))
+      have key := fun k => lockstep z f hf m b hb k (world p a z) startMessage z.state m hfol hb
+      exact ⟨prRun_congr fun k => (hdone _ _).trans ((key k).1.trans (hdone _ _).symm),
+        prRun_congr fun k => (hdone _ _).trans (key k).2⟩
 
     /-! Axiom 4: coins do not help Z
 
@@ -491,8 +663,9 @@ namespace UC
         1. `halfFrozen`: reads the list, and flips real coins when the list is over
         2. Z with an empty list is Z itself
         3. Z with list l is the average of Z with l ++ [false] and Z with l ++ [true]
-        4. `frozen`: never flips. With a long enough list it is the same as `halfFrozen`
-      If every frozen Z sees no difference, by 4 and 3 neither does Z with an empty list.
+        4. `stopped`: never flips. When the list is over, it is silent forever, so it answers at
+           most as often as `halfFrozen`. With a long enough list, k messages never use it up
+      If no `stopped` Z sees a difference, by 4 and 3 neither does Z with an empty list.
     -/
 
     /-- Run x with the coins in the list, then with real ones. Also gives the unused coins -/
@@ -501,11 +674,11 @@ namespace UC
       | .flip next, [] => .flip (fun c => feed (next c) [])
       | .flip next, c :: l => feed (next c) l
 
-    /-- Same, but when the list is over every coin is false -/
-    def fixed {β : Type} : Prob.Rand β → List Bool → β × List Bool
-      | .done b, l => (b, l)
-      | .flip next, [] => fixed (next false) []
-      | .flip next, c :: l => fixed (next c) l
+    /-- Run x with the coins in the list. `none`: the list was too short -/
+    def feedAll {β : Type} : Prob.Rand β → List Bool → Option (β × List Bool)
+      | .done b, l => some (b, l)
+      | .flip _, [] => none
+      | .flip next, c :: l => feedAll (next c) l
 
     /-- Z reads its coins from the list, then flips real ones -/
     def halfFrozen {α : Type} {n : Nat} (z : Machine α n) (l : List Bool) : Machine α n where
@@ -515,13 +688,20 @@ namespace UC
         let ((s', out), l') ← feed (z.step s.1 msg) s.2
         pure ((s', l'), out)
 
-    /-- Z reads its coins from the list, and never flips -/
-    def frozen {α : Type} {n : Nat} (z : Machine α n) (l : List Bool) : Machine α n where
-      State := z.State × List Bool
-      state := (z.state, l)
-      step s msg :=
-        let ((s', out), l') := fixed (z.step s.1 msg) s.2
-        pure ((s', l'), out)
+    /-- One step of a Z that reads its coins from a list. `none`: it is silent forever -/
+    def stopStep {α : Type} {n : Nat} (z : Machine α n) (msg : Message α n) :
+        Option (z.State × List Bool) → Option (z.State × List Bool) × Option (Message α n)
+      | none => (none, none)
+      | some (s, l) => match feedAll (z.step s msg) l with
+        | none => (none, none)
+        | some r => (some (r.1.1, r.2), r.1.2)
+
+    /-- Z reads its coins from the list. When the list is over, it is silent forever -/
+    def stopped {α : Type} {n : Nat} (z : Machine α n)
+        (st : Option (z.State × List Bool)) : Machine α n where
+      State := Option (z.State × List Bool)
+      state := st
+      step s msg := pure (stopStep z msg s)
 
     /-- `afterEnv` only depends on how `run` goes on -/
     theorem afterEnv_congr {α : Type} {n : Nat} [Inhabited α] (k : Nat) (w : World α n)
@@ -557,7 +737,7 @@ namespace UC
           | flip next ihx =>
             show (_ + _) / 2 = (_ + _) / 2
             exact congrArg (· / 2) (congr (congrArg _ (ihx false)) (ihx true))
-        · obtain ⟨β, x, w', next, h⟩ := run_other k w msg hr
+        · obtain ⟨β, x, w', next, h⟩ := run_other w msg hr
           rw [h, h]
           exact Prob.Pr_bind_congr _ _ _ _ _ (fun r => ih _ _ _)
 
@@ -593,7 +773,7 @@ namespace UC
             cases l with
             | nil => rfl          -- the new coin is exactly the one flipped here
             | cons c l => exact ihx c l
-        · obtain ⟨β, x, w', next, h⟩ := run_other k w msg hr
+        · obtain ⟨β, x, w', next, h⟩ := run_other w msg hr
           rw [h, h, h]
           exact Prob.Pr_bind_avg _ _ _ _ _ (fun r => ih _ _ _ _)
 
@@ -614,28 +794,111 @@ namespace UC
         show (_ + _) / 2 = (_ + _) / 2
         exact congrArg (· / 2) (congr (congrArg _ (h0 l (by omega))) (h1 l (by omega)))
 
-    /-- Step 4: with a long enough list, real coins are never needed -/
-    theorem half_frozen {α : Type} {n : Nat} [Inhabited α] (z : Machine α n)
-        (G : Option Bool → Bool) :
+    /-- A round where `stopped` runs -/
+    theorem run_stopped {α : Type} {n : Nat} [Inhabited α] (z : Machine α n)
+        (st : Option (z.State × List Bool)) (k : Nat) (w : World α n)
+        (msg : Message α n) (hr : resolve w msg.dst = .env) :
+        run (k + 1) { w with env := stopped z st } msg =
+          afterEnv k w (stopped z none) msg (stopStep z msg st).1 (stopStep z msg st).2 :=
+      run_env_pure k w (stopped z st) msg _ _ hr rfl
+
+    /-- A round where `halfFrozen` runs -/
+    theorem run_half {α : Type} {n : Nat} [Inhabited α] (z : Machine α n) (s : z.State)
+        (l : List Bool) (k : Nat) (w : World α n) (msg : Message α n)
+        (hr : resolve w msg.dst = .env) :
+        run (k + 1) { w with env := halfFrozen { z with state := s } l } msg =
+          feed (z.step s msg) l >>= fun r =>
+            afterEnv k w (halfFrozen z []) msg (r.1.1, r.2) r.1.2 := by
+      rw [run_env k w _ msg hr]
+      simp only [halfFrozen, bind_assoc, pure_bind]
+      rfl
+
+    /-- `afterEnv` can only grow if the rest of the run grows -/
+    theorem afterEnv_le {α : Type} {n : Nat} [Inhabited α] (k : Nat) (w : World α n)
+        (E E' : Machine α n) (msg : Message α n) (s : E.State) (s' : E'.State)
+        (out : Option (Message α n)) (b : Bool)
+        (h : Prob.Pr (run k { w with env := { E with state := s } } (said out))
+            (fun r => r.1 = some b) ≤
+          Prob.Pr (run k { w with env := { E' with state := s' } } (said out))
+            (fun r => r.1 = some b)) :
+        Prob.Pr (afterEnv k w E msg s out) (fun r => r.1 = some b) ≤
+          Prob.Pr (afterEnv k w E' msg s' out) (fun r => r.1 = some b) := by
+      unfold afterEnv
+      split
+      · exact Rat.le_refl
+      · rw [Prob.Pr_map, Prob.Pr_map]; exact h
+
+    /-- A Z that is silent forever never answers -/
+    theorem stopped_none {α : Type} {n : Nat} [Inhabited α] (z : Machine α n) (b : Bool) :
+        ∀ (k : Nat) (w : World α n) (msg : Message α n),
+          Prob.Pr (run k { w with env := stopped z none } msg) (fun r => r.1 = some b) = 0 := by
+      intro k
+      induction k with
+      | zero => intro w msg; simp [run, pure, Prob.Pr]
+      | succ k ih =>
+        intro w msg
+        by_cases hr : resolve w msg.dst = .env
+        · rw [run_stopped z none k w msg hr]
+          show Prob.Pr ((fun r => (r.1, msg :: said none :: r.2)) <$>
+            run k { w with env := stopped z none } (said none)) _ = 0
+          rw [Prob.Pr_map]
+          exact ih _ _
+        · obtain ⟨β, x, w', next, h⟩ := run_other w msg hr
+          rw [h, Prob.Pr_bind_congr x _ (fun _ => pure ()) _ (fun _ => false)
+            (fun r => by rw [ih]; rfl), Prob.Pr_const]
+          rfl
+
+    /-- A coin-free Z that stops early answers at most as often as Z -/
+    theorem stopped_le {α : Type} {n : Nat} [Inhabited α] (z : Machine α n) (b : Bool) :
+        ∀ (k : Nat) (w : World α n) (msg : Message α n) (s : z.State) (l : List Bool),
+          Prob.Pr (run k { w with env := stopped z (some (s, l)) } msg) (fun r => r.1 = some b) ≤
+            Prob.Pr (run k { w with env := halfFrozen { z with state := s } l } msg)
+              (fun r => r.1 = some b) := by
+      intro k
+      induction k with
+      | zero => intro w msg s l; exact Rat.le_refl
+      | succ k ih =>
+        intro w msg s l
+        by_cases hr : resolve w msg.dst = .env
+        · rw [run_stopped z _ k w msg hr, run_half z s l k w msg hr]
+          simp only [stopStep]
+          generalize z.step s msg = x
+          induction x generalizing l with
+          | done r => exact afterEnv_le k w _ (halfFrozen z []) msg _ _ r.2 b (ih _ _ r.1 l)
+          | flip next ihx =>
+            cases l with
+            | nil =>
+              refine le_trans (le_of_eq ?_) (Prob.Pr_range _ _).1
+              show Prob.Pr ((fun r => (r.1, msg :: said none :: r.2)) <$>
+                run k { w with env := stopped z none } (said none)) _ = 0
+              rw [Prob.Pr_map]
+              exact stopped_none z b k _ _
+            | cons c l => exact ihx c l
+        · obtain ⟨β, x, w', next, h⟩ := run_other w msg hr
+          rw [h, h]
+          exact Prob.Pr_bind_le _ _ _ _ _ fun r => ih _ _ _ _
+
+    /-- With a long enough list, k steps never use it up -/
+    theorem half_stopped {α : Type} {n : Nat} [Inhabited α] (z : Machine α n) (b : Bool) :
         ∀ (k : Nat) (w : World α n) (msg : Message α n) (s : z.State),
           ∃ N : Nat, ∀ l : List Bool, N ≤ l.length →
             Prob.Pr (run k { w with env := halfFrozen { z with state := s } l } msg)
-                (fun r => G r.1) =
-              Prob.Pr (run k { w with env := frozen { z with state := s } l } msg)
-                (fun r => G r.1) := by
+                (fun r => r.1 = some b) =
+              Prob.Pr (run k { w with env := stopped z (some (s, l)) } msg)
+                (fun r => r.1 = some b) := by
       intro k
       induction k with
       | zero => intro w msg s; exact ⟨0, fun _ _ => rfl⟩
       | succ k ih =>
         intro w msg s
         by_cases hr : resolve w msg.dst = .env
-        · simp only [run_env k w _ msg hr]
-          simp only [halfFrozen, frozen, bind_assoc, pure_bind]
+        · simp only [run_stopped z _ k w msg hr, run_half z s _ k w msg hr, stopStep]
           generalize z.step s msg = x
           induction x with
           | done r =>
             obtain ⟨N, hN⟩ := ih w (said r.2) r.1
-            exact ⟨N, fun l hl => afterEnv_congr _ _ _ _ _ _ _ _ _ (hN l hl)⟩
+            exact ⟨N, fun l hl => afterEnv_congr k w (halfFrozen z []) (stopped z none) msg
+              (r.1, l) (some (r.1, l)) r.2 (fun o => o = some b) (hN l hl)⟩
           | flip next ihx =>
             obtain ⟨N0, h0⟩ := ihx false
             obtain ⟨N1, h1⟩ := ihx true
@@ -643,62 +906,92 @@ namespace UC
             match l, hl with
             | false :: l, hl => exact h0 l (by simp at hl; omega)
             | true :: l, hl => exact h1 l (by simp at hl; omega)
-        · obtain ⟨β, x, w', next, h⟩ := run_other k w msg hr
+        · obtain ⟨β, x, w', next, h⟩ := run_other w msg hr
           simp only [h]
-          exact common_bound _ _ _ _ (fun r => ih _ _ _)
+          exact common_bound x
+            (fun l r => run k { w' r with env := halfFrozen { z with state := s } l } (next r))
+            (fun l r => run k { w' r with env := stopped z (some (s, l)) } (next r)) _
+            fun r => ih _ _ _
 
-    /-- Axiom 4. The coin-free Z sees the difference on the same answer b as Z -/
-    theorem deterministic_complete {α : Type} {n : Nat} [Inhabited α]
-        (A : Machine α n) (π : Prot α n) (S : Machine α n) (F : Prot α n)
-        (h : ∃ (Z : Machine α n) (b : Bool), Prob.Pr (exec π A Z) (fun r => r = some b) ≠
-          Prob.Pr (exec F S Z) (fun r => r = some b)) :
-        ∃ Zₙ : Machine α n, deterministic Zₙ ∧
-          ∃ b : Bool, Prob.Pr (exec π A Zₙ) (fun r => r = some b) ≠
-            Prob.Pr (exec F S Zₙ) (fun r => r = some b) := by
-      obtain ⟨Z, b, hZ⟩ := h
-      apply Classical.byContradiction
-      intro hno                    -- suppose no coin-free Z sees a difference
-      apply hZ                     -- then Z does not see one either
-      let G : Option Bool → Bool := fun r => r = some b
-      have hfrozen : ∀ l : List Bool, Prob.Pr (exec π A (frozen Z l)) G =
-          Prob.Pr (exec F S (frozen Z l)) G := fun l =>
-        Classical.byContradiction fun hne => hno ⟨frozen Z l, ⟨_, fun _ _ => rfl⟩, b, hne⟩
-      simp only [exec, Prob.Pr_map] at hfrozen ⊢
-      obtain ⟨N0, h0⟩ := half_frozen Z G maxIter (world π A Z) startMessage Z.state
-      obtain ⟨N1, h1⟩ := half_frozen Z G maxIter (world F S Z) startMessage Z.state
+    /-- If no coin-free Z answers b more often in w than in w', neither does Z -/
+    theorem coins_le {α : Type} {n : Nat} [Inhabited α] (z : Machine α n) (b : Bool)
+        (w w' : World α n) (msg : Message α n)
+        (h : ∀ l : List Bool,
+          prRun { w with env := stopped z (some (z.state, l)) } msg (fun r => r.1 = some b) ≤
+          prRun { w' with env := stopped z (some (z.state, l)) } msg (fun r => r.1 = some b)) :
+        prRun { w with env := z } msg (fun r => r.1 = some b) ≤
+          prRun { w' with env := z } msg (fun r => r.1 = some b) := by
+      have hnil : ∀ (v : World α n) (k : Nat), Prob.Pr (run k { v with env := z } msg)
+          (fun r => r.1 = some b) = Prob.Pr (run k { v with env := halfFrozen z [] } msg)
+            (fun r => r.1 = some b) := fun v k => half_nil z (fun o => o = some b) k v msg z.state
+      refine ciSup_le fun k => ?_
+      obtain ⟨N, hN⟩ := half_stopped z b k w msg z.state
       -- go back from long lists to the empty one, one coin at a time
-      have back : ∀ (d : Nat) (l : List Bool), max N0 N1 ≤ l.length + d →
-          Prob.Pr (run maxIter (world π A (halfFrozen Z l)) startMessage) (fun r => G r.1) =
-            Prob.Pr (run maxIter (world F S (halfFrozen Z l)) startMessage)
-              (fun r => G r.1) := by
+      have back : ∀ (d : Nat) (l : List Bool), N ≤ l.length + d →
+          (Prob.Pr (run k { w with env := halfFrozen z l } msg) (fun r => r.1 = some b) : ℝ) ≤
+            prRun { w' with env := halfFrozen z l } msg (fun r => r.1 = some b) := by
         intro d
         induction d with
         | zero =>
           intro l hl
-          exact (h0 l (by omega)).trans ((hfrozen l).trans (h1 l (by omega)).symm)
+          calc (Prob.Pr (run k { w with env := halfFrozen z l } msg) (fun r => r.1 = some b) : ℝ)
+              = Prob.Pr (run k { w with env := stopped z (some (z.state, l)) } msg)
+                  (fun r => r.1 = some b) := by
+                exact_mod_cast hN l (by omega)
+            _ ≤ _ := le_prRun k _ _ _
+            _ ≤ _ := h l
+            _ ≤ _ := ciSup_mono (run_bdd _ _ _) fun j => by
+                exact_mod_cast stopped_le z b j w' msg z.state l
         | succ d ih =>
           intro l hl
-          have e0 := half_avg Z G maxIter (world π A Z) startMessage Z.state l
-          have e1 := half_avg Z G maxIter (world F S Z) startMessage Z.state l
           have i0 := ih (l ++ [false]) (by simp; omega)
           have i1 := ih (l ++ [true]) (by simp; omega)
-          refine e0.trans (Eq.trans ?_ e1.symm)
-          exact congrArg (· / 2) (congr (congrArg _ i0) i1)
-      exact (half_nil Z G maxIter (world π A Z) startMessage Z.state).trans
-        ((back (max N0 N1) [] (by simp)).trans
-          (half_nil Z G maxIter (world F S Z) startMessage Z.state).symm)
+          have e : (Prob.Pr (run k { w with env := halfFrozen z l } msg)
+              (fun r => r.1 = some b) : ℝ) = _ := congrArg (fun q : Rat => (q : ℝ))
+                (half_avg z (fun o => o = some b) k w msg z.state l)
+          have T := fun l' => prRun_tendsto { w' with env := halfFrozen z l' } msg
+            (fun r => r.1 = some b) (by simp)
+          have e' : prRun { w' with env := halfFrozen z l } msg (fun r => r.1 = some b) =
+              (prRun { w' with env := halfFrozen z (l ++ [false]) } msg (fun r => r.1 = some b) +
+                prRun { w' with env := halfFrozen z (l ++ [true]) } msg
+                  (fun r => r.1 = some b)) / 2 := by
+            refine tendsto_nhds_unique (T l) ((((T _).add (T _)).div_const 2).congr fun j => ?_)
+            exact_mod_cast (half_avg z (fun o => o = some b) j w' msg z.state l).symm
+          rw [e, e']
+          push_cast
+          exact div_le_div_of_nonneg_right (add_le_add i0 i1) (by norm_num)
+      have := back N [] (by simp)
+      rw [hnil w k]
+      refine this.trans (le_of_eq ?_)
+      exact iSup_congr fun j => by exact_mod_cast (hnil w' j).symm
+
+    /-- Axiom 4. The coin-free Z sees the difference on the same answer b as Z -/
+    theorem deterministic_complete {α : Type} {n : Nat} [Inhabited α]
+        (A : Machine α n) (π : Prot α n) (S : Machine α n) (F : Prot α n)
+        (h : ∃ (Z : Machine α n) (b : Bool), prExec π A Z b ≠ prExec F S Z b) :
+        ∃ Zₙ : Machine α n, deterministic Zₙ ∧ ∃ b : Bool, prExec π A Zₙ b ≠ prExec F S Zₙ b := by
+      obtain ⟨Z, b, hZ⟩ := h
+      by_contra hno                -- suppose no coin-free Z sees a difference
+      have hs : ∀ l : List Bool, prExec π A (stopped Z (some (Z.state, l))) b =
+          prExec F S (stopped Z (some (Z.state, l))) b := fun l =>
+        by_contra fun hne => hno ⟨_, ⟨_, fun _ _ => rfl⟩, b, hne⟩
+      -- then Z does not see one either
+      exact hZ (le_antisymm
+        (coins_le Z b (world π A Z) (world F S Z) startMessage fun l => (hs l).le)
+        (coins_le Z b (world F S Z) (world π A Z) startMessage fun l => (hs l).ge))
 
     /-- Our machines satisfy axioms 2-4 -/
     @[instance_reducible]
-    def createUCAxioms (α : Type) (n : Nat) [Inhabited α] [DecidableEq α] :
+    noncomputable def createUCAxioms (α : Type) (n : Nat) [Inhabited α] [DecidableEq α] :
         UC.Abstract.UCAxioms where
       toUCSemantics := createUCSemantics α n
-      decMsg := inferInstanceAs (DecidableEq (Message α n))
       β := beta
       canonical := canonical
       deterministic := deterministic
+      prExecT_nonneg := prExecT_nonneg
+      trace_finished := trace_finished
       canonical_deterministic := canonical_deterministic
-      ax2 := exec_beta
+      ax2 := exec_sum
       ax3 := canonical_correct
       ax4 := deterministic_complete
 

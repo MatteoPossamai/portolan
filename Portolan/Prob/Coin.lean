@@ -104,6 +104,31 @@ namespace Prob
       show (Pr (f <$> next false) E + Pr (f <$> next true) E) / 2 = _
       rw [ih false, ih true]; rfl
 
+  /-- First run x, then f or g: if g is at least as likely on each result, so is the total -/
+  theorem Pr_bind_le {β γ δ : Type} (x : Rand β) (f : β → Rand γ) (g : β → Rand δ)
+      (E : γ → Bool) (E' : δ → Bool) (h : ∀ b : β, Pr (f b) E ≤ Pr (g b) E') :
+      Pr (x >>= f) E ≤ Pr (x >>= g) E' := by
+    induction x with
+    | done b => exact h b
+    | flip next ih =>
+      show (Pr (next false >>= f) E + Pr (next true >>= f) E) / 2 ≤
+        (Pr (next false >>= g) E' + Pr (next true >>= g) E') / 2
+      have := ih false; have := ih true; grind
+
+  /-- If E implies E', then E' is at least as likely -/
+  theorem Pr_mono {β : Type} (x : Rand β) (E E' : β → Bool)
+      (h : ∀ b : β, E b = true → E' b = true) : Pr x E ≤ Pr x E' := by
+    induction x with
+    | done b => have := h b; simp only [Pr]; grind
+    | flip next ih => have := ih false; have := ih true; simp only [Pr]; grind
+
+  /-- Two events that agree on every possible result have the same probability -/
+  theorem Pr_congr {β : Type} (x : Rand β) (E E' : β → Bool)
+      (h : Always x (fun b => E b = E' b)) : Pr x E = Pr x E' := by
+    induction x with
+    | done b => simp only [Always] at h; simp only [Pr, h]
+    | flip next ih => simp only [Pr, ih false (h false), ih true (h true)]
+
   /-- What never happens has probability 0 -/
   theorem Pr_zero {β : Type} (x : Rand β) (E : β → Bool)
       (h : Always x (fun b => E b = false)) : Pr x E = 0 := by

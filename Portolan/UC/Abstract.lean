@@ -1,4 +1,5 @@
-import Portolan.Prob.Coin
+import Mathlib.Topology.Algebra.InfiniteSum.Defs
+import Mathlib.Topology.Instances.Real.Lemmas
 
 /-! Definition of concepts of Universal Composability (UC)
     Academic references:
@@ -8,6 +9,8 @@ import Portolan.Prob.Coin
 -/
 
 set_option autoImplicit false
+-- `[UCSemantics]` means "for any UC framework", so we do not want one global instance
+set_option linter.concreteInstances false
 
 namespace UC
 
@@ -18,60 +21,57 @@ namespace UC
   -/
   namespace Abstract
 
-    open Prob
-
-    /-- What a UC framework must provide (UC is RC, Definition 1) -/
+    /-- What a UC framework must provide (UC is RC, Definition 1).
+    The probabilities are those of the full run, however long it is -/
     class UCSemantics where
         Prot  : Type 1
         Adv   : Type 1
         Env   : Type 1
         Msg   : Type
 
-        exec  : Prot → Adv → Env → Rand (Option Bool)     -- Env final guess
-        execT : Prot → Adv → Env → Rand (List Msg)        -- Produced trace from run
+        prExec  : Prot → Adv → Env → Bool → ℝ         -- Pr[Exec = b]: Z answers b
+        prExecT : Prot → Adv → Env → List Msg → ℝ     -- Pr[ExecT = m]: Z saw exactly m
 
     open UCSemantics
 
-    /-- Pr[Exec(p, a, z) = b]: how likely Z is to answer b
-    Used when comparing ideal and real world: the two probabilities must be the same -/
-    def prAnswer [UCSemantics] (p : Prot) (a : Adv) (z : Env) (b : Bool) : Rat :=
-      Pr (exec p a z) (fun r => r = some b)
-
     /-- π is as secure as F (UC is RC, Definition 2, perfect emulation).
-    Both answers are compared. Here a run can also end without an answer (`none`), so the same
-    probability for 1 does not give the same probability for 0 -/
+    Both answers are compared, as in the paper. Here a run can also end without an answer, so the
+    same probability for 1 does not give the same probability for 0 -/
     def UCRealizes [UCSemantics] (π F : Prot) : Prop :=
-      ∀ A, ∃ S, ∀ Z b, prAnswer π A Z b = prAnswer F S Z b
+      ∀ A, ∃ S, ∀ Z b, prExec π A Z b = prExec F S Z b
 
     /-- The axioms of UC is RC, §3.2.1. Axiom 1 is not stated yet -/
     class UCAxioms extends UCSemantics where
-        [decMsg : DecidableEq Msg]                 -- Messages can be compared
         β : List Msg → Option Bool                 -- Extraction of the output Boolean
-
-        /-- Axiom 2: running execT and then reading its final bit is the same as running exec.
-        Stronger than the paper's version, which only compares the probabilities -/
-        ax2 : ∀ p a z, β <$> execT p a z = exec p a z
-
         canonical : List Msg → Env                 -- Canonical environment
         deterministic : Env → Prop                 -- "this Z uses no coins"
+
+        /-- A probability is never negative. Not in the paper's list, because it is obvious -/
+        prExecT_nonneg : ∀ p a z m, 0 ≤ prExecT p a z m
+
+        /-- "The environment terminates the trace with the final bit, hence any prefix must have
+        it" (§3.2.1, just before Axiom 2) -/
+        trace_finished : ∀ p a z m, 0 < prExecT p a z m → β m ≠ none
 
         /-- The canonical environment uses no coins, so axiom 3 can be used on it too.
         The paper does not list it as an axiom -/
         canonical_deterministic : ∀ m, deterministic (canonical m)
 
+        /-- Axiom 2: Pr[Exec = b] is the sum of Pr[ExecT = m] over all m with β m = b -/
+        ax2 : ∀ p a z b,
+          HasSum (fun m => if β m = some b then prExecT p a z m else 0) (prExec p a z b)
+
         /-- Axiom 3: the canonical environment is correct.
         It answers β m, not always 1 as the text of §3.2.1 says: the answer is the last message
         of m, so a Z that answers 1 can never produce an m that ends with 0.
-        Extra condition, not in the paper: the run finishes (β m ≠ none) -/
-        ax3 : ∀ z m, deterministic z → (∃ p a, 0 < Pr (execT p a z) (fun l => l = m)) →
-          β m ≠ none → ∀ p a,
-            Pr (execT p a z) (fun l => l = m) = Pr (execT p a (canonical m)) (fun l => l = m) ∧
-            Pr (execT p a (canonical m)) (fun l => l = m) =
-              Pr (exec p a (canonical m)) (fun b => b = β m)
+        `β m = some b` only gives a name to the answer: by `trace_finished` there is always one -/
+        ax3 : ∀ z m b, deterministic z → (∃ p a, 0 < prExecT p a z m) → β m = some b → ∀ p a,
+          prExecT p a z m = prExecT p a (canonical m) m ∧
+          prExecT p a (canonical m) m = prExec p a (canonical m) b
 
         /-- Axiom 4: deterministic environments are complete -/
-        ax4 : ∀ A π S F, (∃ Z b, prAnswer π A Z b ≠ prAnswer F S Z b) →
-          ∃ Zₙ, deterministic Zₙ ∧ ∃ b, prAnswer π A Zₙ b ≠ prAnswer F S Zₙ b
+        ax4 : ∀ A π S F, (∃ Z b, prExec π A Z b ≠ prExec F S Z b) →
+          ∃ Zₙ, deterministic Zₙ ∧ ∃ b, prExec π A Zₙ b ≠ prExec F S Zₙ b
 
   end Abstract
 

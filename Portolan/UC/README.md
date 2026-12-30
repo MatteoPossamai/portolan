@@ -17,7 +17,7 @@ UC says when a protocol is secure: **nobody can tell the real protocol from an i
 | Z | the environment: gives inputs, sees outputs, tries to tell the worlds apart |
 
 `UCRealizes π F`: for every A there is an S such that every Z answers 1 with the same probability
-in both worlds, and the same for 0.
+in both worlds, and the same for 0. Exactly the same: this is Definition 2 of the paper.
 
 ## Structure
 
@@ -44,16 +44,29 @@ in `Impl.lean`. Axiom 1 is not stated yet.
 
 | Axiom | In plain words | Proof |
 | --- | --- | --- |
-| 2 | the last message Z sends contains its answer | `exec_beta` |
+| 2 | the probability of an answer is the sum over all the traces with that answer | `exec_sum` |
 | 3 | for a run of a Z without coins, a Z that only replays its messages is just as good | `canonical_correct` |
 | 4 | if some Z tells two worlds apart, a Z without coins does too | `deterministic_complete` |
 
-The code also asks for one fact that the paper does not list: the Z that replays messages uses no
-coins (`canonical_deterministic`). So axiom 3 can be used on that Z too.
+The code also asks for three facts that are not in the paper's list of axioms:
 
-Axiom 3 has one condition that the paper does not write: the run must finish, so Z gave its answer
-(`β m ≠ none`). Without it the axiom is false here: a run can also end with `none` because it was cut
-off, and that says nothing about which messages Z saw.
+| Fact | In plain words | Where it comes from |
+| --- | --- | --- |
+| `prExecT_nonneg` | a probability is never negative | obvious |
+| `trace_finished` | a trace that can happen always contains the answer of Z | §3.2.1, text just before Axiom 2 |
+| `canonical_deterministic` | the Z that replays messages uses no coins | how that Z is built |
+
+## No step limit
+
+The probabilities are those of the **full run**, however long it is. Lean cannot execute a run that
+may never end, so `Impl.lean` gets there in two steps:
+
+```shell
+ exec k     a run cut after k messages. Can be executed: use it to try examples
+ prExec     the limit when k grows. Used in the definition of security
+```
+
+With one fixed k, Z could waste messages until few are left, and tell two good worlds apart.
 
 ## Examples
 
@@ -94,11 +107,11 @@ def Z : Machine Bool 1 where
 
 def π : Prot Bool 1 := { parties := fun _ => party, func := silent }
 
-#eval Prob.Pr (exec π silent Z) (fun b => b = some true)      -- 1/2
-#eval (exec π silent Z).sample (fun _ => true)                -- one run, all coins true: some true
+#eval Prob.Pr (exec 100 π silent Z) (fun b => b = some true)      -- 1/2
+#eval (exec 100 π silent Z).sample (fun _ => true)                -- one run, all coins true: some true
 ```
 
-`#eval` on `Pr` tries every coin result, so use it only with a few coins.
+100 is how many messages the run can use. `#eval` on `Pr` tries every coin result, so use it only with a few coins.
 
 ### Prove something
 
@@ -106,7 +119,7 @@ Every protocol realizes itself: the simulator S is the attacker A.
 
 ```lean
 -- Use our machines as the meaning of UC (payload Bool, 1 party)
-instance : UC.Abstract.UCSemantics := createUCSemantics Bool 1
+noncomputable instance : UC.Abstract.UCSemantics := createUCSemantics Bool 1
 
 example (p : Prot Bool 1) : UC.Abstract.UCRealizes p p :=
   fun A => ⟨A, fun _ _ => rfl⟩
@@ -120,10 +133,14 @@ channel. It uses the ready-made machines in [Protocols/Gadgets.lean](../Protocol
 ## Limits today
 
 - No party can be corrupted yet (`corruptedSet` is always `false`).
-- A run stops after `maxIter` messages. If Z has not answered by then, the result is `none`.
+- The paper assumes that Z always answers. Here a run can also go on forever, or Z can stay silent:
+  then there is no answer, and it counts neither as 0 nor as 1.
+- Any machine can write to any other: Z to the service F, or party 0 to party 1. The attacker does
+  not see those messages.
 
 ## Build
 
 ```shell
+lake exe cache get      # only the first time: downloads Mathlib, already compiled (several GB)
 lake build Portolan     # capital P
 ```
