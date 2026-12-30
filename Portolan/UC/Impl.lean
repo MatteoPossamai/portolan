@@ -190,6 +190,10 @@ namespace UC
                   | simp [beta, StateT.pure, pure, hk]        -- branch B
                 )
 
+    def deterministic {α : Type} {n : Nat} (z : Machine α n) : Prop :=
+      ∃ (f : z.State → Message α n → (z.State × Option (Message α n))),
+        ∀ (s : z.State) (m : Message α n), z.step s m = pure (f s m)
+
     @[instance_reducible]
     def createAxiomaticUCSemantic (α : Type) (n : Nat) (coins: Nat) [Inhabited α] :
       UC.Abstract.UCAxioms where
@@ -203,7 +207,7 @@ namespace UC
 
       β := beta
       canonical := sorry
-      deterministic := sorry
+      deterministic := deterministic
       ax2 := fun p a z t => run_beta _ _ _ _
       ax3 := sorry
       ax4 := sorry
