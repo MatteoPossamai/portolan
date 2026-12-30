@@ -85,8 +85,8 @@ namespace UC
         | .func => { w with func := m }
 
     /-- Who may write to whom. Without this rule, two parties could talk without the attacker
-    seeing it, and Z could skip the parties. The paper has one channel per pair of machines
-    (UC is RC, §6.2.1), but gives no such list: the rule is our choice -/
+    seeing it, and Z could skip the parties. The paper lists the channels of F only for its
+    example (UC is RC, §6.2.1, Listing 2), and gives no general rule: this one is our choice -/
     def allowed {n : Nat} : Endpoint n → Endpoint n → Bool
       | .party _, .party _ => false       -- parties must go through F
       | .env, .func => false              -- Z talks to F only through the parties
@@ -315,6 +315,7 @@ namespace UC
             show run (k + 1 + 1) w msg = _ from h (k + 1) w.env]
           exact Prob.Pr_bind_le _ _ _ _ _ fun r => ih _ _ _ hG
 
+    /-- Needed for the limit to exist: the probabilities never go above 1 -/
     theorem run_bdd {α : Type} {n : Nat} [Inhabited α] (w : World α n) (msg : Message α n)
         (G : Option Bool × List (Message α n) → Bool) :
         BddAbove (Set.range fun k : Nat => (Prob.Pr (run k w msg) G : ℝ)) :=
@@ -323,6 +324,7 @@ namespace UC
         show (Prob.Pr (run k w msg) G : ℝ) ≤ 1
         exact_mod_cast (Prob.Pr_range (run k w msg) G).2⟩
 
+    /-- A run of at most k messages is never more likely to succeed than the full run -/
     theorem le_prRun {α : Type} {n : Nat} [Inhabited α] (k : Nat) (w : World α n)
         (msg : Message α n) (G : Option Bool × List (Message α n) → Bool) :
         (Prob.Pr (run k w msg) G : ℝ) ≤ prRun w msg G := le_ciSup (run_bdd w msg G) k
@@ -349,6 +351,7 @@ namespace UC
         prRun w msg G = prRun w' msg G' :=
       iSup_congr fun k => by rw [h k]
 
+    /-- The probability of a trace is never negative -/
     theorem prExecT_nonneg {α : Type} {n : Nat} [Inhabited α] [DecidableEq α] (p : Prot α n)
         (a z : Machine α n) (m : List (Message α n)) : 0 ≤ prExecT p a z m :=
       le_trans (by exact_mod_cast (Prob.Pr_range _ _).1) (le_prRun 0 _ _ _)

@@ -136,18 +136,21 @@ namespace Prob
     | done b => simp only [Always] at h; simp [Pr, h]
     | flip next ih => simp only [Pr, ih false (h false), ih true (h true)]; grind
 
+  /-- If P implies Q, and P always holds, then Q always holds -/
   theorem Always_mono {β : Type} (x : Rand β) (P Q : β → Prop) (h : ∀ b : β, P b → Q b)
       (hx : Always x P) : Always x Q := by
     induction x with
     | done b => exact h b hx
     | flip next ih => exact fun c => ih c (hx c)
 
+  /-- First run x, then f: if P always holds after f, it always holds at the end -/
   theorem Always_bind {β γ : Type} (x : Rand β) (f : β → Rand γ) (P : γ → Prop)
       (h : ∀ b : β, Always (f b) P) : Always (x >>= f) P := by
     induction x with
     | done b => exact h b
     | flip next ih => exact fun c => ih c
 
+  /-- Changing the result with f, then checking P, is checking P after f -/
   theorem Always_map {β γ : Type} (x : Rand β) (f : β → γ) (P : γ → Prop)
       (h : Always x (fun b => P (f b))) : Always (f <$> x) P := by
     induction x with

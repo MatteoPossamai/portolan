@@ -56,6 +56,13 @@ The code also asks for three facts that are not in the paper's list of axioms:
 | `trace_finished` | a trace that can happen always contains the answer of Z | §3.2.1, text just before Axiom 2 |
 | `canonical_deterministic` | the Z that replays messages uses no coins | how that Z is built |
 
+Two differences from the paper:
+
+| Topic | Paper | Here | Why |
+| --- | --- | --- | --- |
+| Answer of the Z that replays messages | always 1 (§3.2.1, text) | the answer written in the trace | a Z that always answers 1 cannot replay a trace that ends with 0 |
+| Trace | messages between all machines (§2.1) | only the messages that Z sees | the Z that replays can only check what it sees |
+
 ## No step limit
 
 The probabilities are those of the **full run**, however long it is. Lean cannot execute a run that
@@ -77,8 +84,9 @@ With one fixed k, Z could waste messages until few are left, and tell two good w
 | F | Z | no, only through a party |
 | anyone else | anyone else | yes |
 
-A message that is not allowed counts as silence. The paper has one channel per pair of machines
-(§6.2.1), but gives no such list: this rule is our choice (`allowed` in `Impl.lean`).
+A message that is not allowed counts as silence. The paper lists the channels of F only for its
+example (§6.2.1, Listing 2), and gives no general rule: this one is our choice (`allowed` in
+`Impl.lean`).
 
 ## Examples
 

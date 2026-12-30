@@ -52,7 +52,8 @@ def F_SC (len : M → Nat)  := channel (fun m => .size (len m))     -- leaks the
 
 ## AEAD
 
-AEAD is authenticated encryption: it hides the message, and detects changes.
+AEAD is authenticated encryption: it hides the message, and detects changes. The usual AEAD also
+protects some extra data sent in clear ("associated data"). Ours does not have it.
 
 **Secure** is a game. The attacker gets one of two boxes, and guesses which one:
 
@@ -72,6 +73,17 @@ box to the other.
 | `Attack` | an attacker, as a tree of its moves |
 | `Box` | what the box remembers |
 | `realGame`, `idealGame` | the attacker plays with one of the boxes |
+
+## Sources
+
+| In the code | Source |
+| --- | --- |
+| `F_AUTH` | [Canetti 2018](https://eccc.weizmann.ac.il/report/2001/016/revision/6/download), §6.2.1, Figure 11 (`F_auth`) |
+| `F_SC` | same, §6.2.2, Figure 12 (`F_smt`) |
+| AEAD game | [Rogaway-Shrimpton 2007](https://web.cs.ucdavis.edu/~rogaway/papers/keywrap.pdf), Definition 1 |
+| `F_RAW`, `F_KEY` | our own |
+
+The differences from each source are written next to the definition.
 
 ## How to use them
 

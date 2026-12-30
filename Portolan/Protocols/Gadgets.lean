@@ -2,6 +2,9 @@ import Portolan.UC.Impl
 
 /-! Ready-made machines, to build protocols and ideal worlds.
     Two parties, one message: party 0 sends, party 1 receives.
+
+    The ideal channels come from Canetti, "Universally Composable Security", version of 2018:
+    https://eccc.weizmann.ac.il/report/2001/016/revision/6/download
 -/
 
 set_option autoImplicit false
@@ -60,6 +63,11 @@ namespace Protocols
 
      `leak m` is all that the attacker learns. It can delay, drop or break the message, but never
      change it. A second message, or a delivery that is not possible, gives `reject`.
+
+     Source: Canetti (2018), §6.2.2, Figure 12, with `leak` as the leakage function. Differences:
+     - the attacker can cause an error that party 1 sees. There, a wrong order does nothing
+     - a second message gives an error to the sender. There, it does nothing
+     - the sender and the receiver are fixed, and nobody can be corrupted
   -/
   def channel {M C K : Type} (leak : M → Packet M C K) : Machine (Packet M C K) 2 where
     State := ChannelState M
@@ -76,16 +84,19 @@ namespace Protocols
         | _, _, _ => ({ s with closed := true }, send .func (.party 1) .reject)
       | _, _ => (s, none))
 
-  /-- Authenticated channel: the attacker reads the message, but cannot change it -/
+  /-- Authenticated channel: the attacker reads the message, but cannot change it.
+  Source: F_auth in Canetti (2018), §6.2.1, Figure 11. Differences: see `channel` -/
   def F_AUTH {M C K : Type} : Machine (Packet M C K) 2 := channel (fun m => .plain m)
 
-  /-- Secure channel: the attacker learns only the length -/
+  /-- Secure channel: the attacker learns only the length.
+  Source: F_smt in Canetti (2018), §6.2.2, Figure 12. Differences: see `channel` -/
   def F_SC {M C K : Type} (len : M → Nat) : Machine (Packet M C K) 2 :=
     channel (fun m => .size (len m))
 
   /-! ## Real world -/
 
-  /-- Raw network: the attacker reads everything, and chooses what party 1 receives -/
+  /-- Raw network: the attacker reads everything, and chooses what party 1 receives.
+  Our own machine, not taken from a paper -/
   def F_RAW {M C K : Type} : Machine (Packet M C K) 2 where
     State := Unit
     state := ()
@@ -100,7 +111,8 @@ namespace Protocols
     | some k => pure k
     | none => keyGen
 
-  /-- Shared key: made at the first request, then always the same. The attacker gets no answer -/
+  /-- Shared key: made at the first request, then always the same. The attacker gets no answer.
+  Our own machine, not taken from a paper: it assumes that the key is already shared -/
   def F_KEY {M C K : Type} (keyGen : Prob.Rand K) : Machine (Packet M C K) 2 where
     State := Option K
     state := none
