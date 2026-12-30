@@ -33,13 +33,10 @@ Only UC so far. No edge to another framework yet.
 
 ```mermaid
 flowchart TD
-  M["Machine model<br/>UC/Impl.lean"] -. "partial: has sorry" .-> A["UCAxioms<br/>axioms 2-4"]
-  M --> S["UCSemantics<br/>UC/Abstract.lean"]
-  A -- extends --> S
-  S --> R["UCRealizes π F"]
+  UC["Universal Composability (UC)"]
 ```
 
-Solid = done · dashed = unfinished
+How it works inside, with examples: [Portolan/UC](Portolan/UC/README.md).
 
 ## The ideal map
 
