@@ -79,11 +79,9 @@ namespace UC
         | _  => []
 
     def run {α : Type} {n : Nat} [Inhabited α] :
-        Nat → World α n → Message α n → Prob.Rand (Bool × List (Message α n))
+        Nat → World α n → Message α n → Prob.Rand (Option Bool × List (Message α n))
       | 0, _, _ => do                                   -- out of fuel
-          let b : Bool ← Prob.coin
-          let fin : Message α n := { src := .env, dst := .env, kind := .final b, payload := default }
-          pure (b, [fin])
+          pure (none, [])
       | k + 1, w, msg => do                             -- deliver msg
           let e : Endpoint n := resolve w msg.dst
           let m : Machine α n := get w e
@@ -116,7 +114,7 @@ namespace UC
     def corrupted_set {n: Nat}: Fin n -> Bool := fun _ => false
 
     def exec {α : Type} {n : Nat} [Inhabited α] (prot: Prot α n) (adv: Machine α n) (env: Machine α n)
-      (tape: Abstract.Tape): Bool :=
+      (tape: Abstract.Tape): Option Bool :=
         let world: World α n:= {
           parties := prot.parties,
           func := prot.func,
@@ -174,9 +172,22 @@ namespace UC
       | nil => exact h
       | cons x xs ih => exact beta_cons x (xs ++ l) b ih
 
+    theorem beta_zView {α : Type} {n : Nat} (e : Endpoint n) (inp out : Message α n)
+        (l : List (Message α n))
+        (hout : ∀ b : Bool, e = .env → out.kind ≠ .final b) :
+        beta (zView e inp out ++ l) = beta l := by
+      cases e with
+      | env =>                          -- Z ran: two messages added in front
+        cases l with
+        -- nothing after: out is last, and hout says it is not a final
+        | nil => cases hk : out.kind <;> simp_all [zView, beta]
+        -- something after: the last message stays the same
+        | cons y ys => simp [zView, beta, List.getLast?_cons_cons]
+      | _ => rfl                        -- not Z: nothing added
+
     theorem run_beta {α : Type} {n : Nat} [Inhabited α] :
         ∀ (k : Nat) (w : World α n) (msg : Message α n) (st : Nat × Nat),
-        beta ((run k w msg).run st).1.2 = some ((run k w msg).run st).1.1 := by
+        beta ((run k w msg).run st).1.2 = ((run k w msg).run st).1.1 := by
           intro k
           induction k with
           | zero => (
@@ -193,12 +204,12 @@ namespace UC
               rename_i r st' hstep              -- give readable names
               obtain ⟨s', out⟩ := r             -- r is the pair (s', out)
               cases out with                    -- by cases on out
-              | none => exact beta_append _ _ _ (ih _ _ st') -- if none use beta_const
+              | none => exact (beta_zView _ _ _ _ (by simp)).trans (ih _ _ st')
               | some next =>
                 simp only                                     -- tidy the goal
                 generalize hk : next.kind = kind              -- name it, and keep fact hk
                 cases e <;> cases kind <;> first
-                  | exact beta_append _ _ _ (ih _ _ st')        -- branch C
+                  | exact (beta_zView _ _ _ _ (by simp [hk])).trans (ih _ _ st')
                   | simp [beta, StateT.pure, pure, hk]        -- branch B
                 )
 
